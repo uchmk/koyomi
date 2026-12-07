@@ -210,11 +210,8 @@ mod tests {
         }
     }
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("koyomi-events-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    fn scratch(name: &str) -> crate::testtmp::Tmp {
+        crate::testtmp::tmp(&format!("events-{name}"))
     }
 
     fn net(pattern: &str, settle: &str) -> String {
@@ -258,7 +255,6 @@ mod tests {
         assert!(ev.due().is_empty());
         ev.set_rules(&[]);
         assert!(ev.rules.is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -283,6 +279,5 @@ mod tests {
         assert_eq!(ev.due().len(), 1);
         assert!(ev.take_start());
         assert!(!ev.take_start());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

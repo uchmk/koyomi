@@ -1600,8 +1600,9 @@ mod tests {
 
     #[test]
     fn moved_files_are_appended_and_read_back() {
-        let dir = std::env::temp_dir().join(format!("koyomi-moved-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let guard = crate::testtmp::tmp("moved");
+        let dir = &*guard;
+        std::fs::create_dir_all(dir).unwrap();
         let path = dir.join("a.moved.toml");
         let _ = std::fs::remove_file(&path);
         assert!(Moved::read(&path).is_empty(), "no file is no record");
@@ -1616,7 +1617,6 @@ mod tests {
         assert_eq!(Moved::read(&path), vec![Moved { name: "x.csv".into(), bytes: 3, sha256: Some("00".into()), matched: Some(false) }]);
         std::fs::write(&path, "not toml [").unwrap();
         assert!(Moved::read(&path).is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
     }
     use crate::jobnet::{parse, ranges, Job};
 

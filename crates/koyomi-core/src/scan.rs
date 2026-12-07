@@ -277,11 +277,8 @@ mod tests {
 
     const NET: &str = "format = 1\nname = \"月次締め\"\n[[job]]\nid = \"a\"\nrun = [\"x.exe\"]\n";
 
-    fn tmp(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("koyomi-core-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    fn tmp(tag: &str) -> crate::testtmp::Tmp {
+        crate::testtmp::tmp(&format!("core-{tag}"))
     }
 
     fn put(dir: &Path, group: &str, name: &str, text: &str) {
@@ -302,7 +299,6 @@ mod tests {
         assert!(defs.iter().all(|d| d.standing == Standing::Unconfirmed));
         assert_eq!(defs[1].label(), "月次締め");
         assert_eq!(defs[1].file, "経理/月次締め.toml");
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -318,7 +314,6 @@ mod tests {
         let now = &scan(&d, &store)[0];
         assert_eq!(now.standing, Standing::Unconfirmed);
         assert_eq!(now.previous.as_deref(), Some(NET), "the approved text is what the next approval compares with");
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -329,7 +324,6 @@ mod tests {
         assert_eq!(defs[0].standing, Standing::Invalid);
         let got = defs[0].problems[0].in_file(&defs[0].file);
         assert!(crate::msg::DEF_FIELD_UNKNOWN.is_in(&got) && got.contains("rnu") && got.ends_with("（経理/壊れ.toml の 4 行目）"), "{got}");
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -341,7 +335,6 @@ mod tests {
         store.approve(&first.id, &first.sha256, &first.text);
         put(&d, "g", "n.toml", "format = 1\n[[job]]\nid = \"a\"\nrun = []\n");
         assert_eq!(scan(&d, &store)[0].standing, Standing::Invalid);
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -379,8 +372,6 @@ mod tests {
             Standing::Invalid,
             "without calendars a named one is missing"
         );
-        let _ = std::fs::remove_dir_all(&d);
-        let _ = std::fs::remove_dir_all(&cal_dir);
     }
 
     #[test]
@@ -404,7 +395,6 @@ mod tests {
         assert_eq!(of("g/f"), (Standing::Invalid, vec![msg::line(msg::BEFORE_LOOP, &["g/f → g/f"])]));
         // e follows a, which is in a loop; e itself is not: a fine net (a will never run).
         assert_eq!(of("g/e"), (Standing::Unconfirmed, vec![]));
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

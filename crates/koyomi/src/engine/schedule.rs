@@ -203,7 +203,6 @@ pub fn quiet(def: &Def, planned: NaiveDateTime, now: NaiveDateTime) -> Option<Qu
 mod tests {
     use super::*;
     use koyomi_core::approved::hash;
-    use std::path::PathBuf;
 
     fn def(standing: Standing) -> Def {
         def_with(standing, "")
@@ -246,11 +245,8 @@ mod tests {
         assert_eq!(quiet(&def(Standing::Confirmed), p, p), None);
     }
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("koyomi-schedule-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    fn scratch(name: &str) -> crate::testtmp::Tmp {
+        crate::testtmp::tmp(&format!("schedule-{name}"))
     }
 
     #[test]
@@ -329,7 +325,6 @@ mod tests {
         assert_eq!(s.checked(), looked);
         let text = std::fs::read_to_string(dir.join("schedule.toml")).unwrap();
         assert!(text.contains("checked = \"2026-10-28T17:00:00+00:00\""), "{text}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -340,7 +335,6 @@ mod tests {
         s.looked(before, false);
         assert!(s.look(ito_common::now::now()).is_none());
         assert_eq!(s.checked(), before);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -352,6 +346,5 @@ mod tests {
         let now = ito_common::now::now();
         assert_eq!(s.look(now), Some(now));
         assert!(s.look(now).is_none(), "a second look within the second does nothing");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

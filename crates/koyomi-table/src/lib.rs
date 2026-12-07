@@ -303,14 +303,13 @@ mod tests {
 
     #[test]
     fn files_are_written_beside_and_renamed() {
-        let d = std::env::temp_dir().join(format!("koyomi-table-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
+        let guard = tempfile::Builder::new().prefix("koyomi-table-").tempdir().unwrap();
+        let d = guard.path();
         sample().csv(&d.join("a").join("t.csv")).unwrap();
         sample().xlsx(&d.join("a").join("t.xlsx")).unwrap();
         assert!(fs::read(d.join("a/t.csv")).unwrap().starts_with(&[0xef, 0xbb, 0xbf]));
         assert_eq!(&fs::read(d.join("a/t.xlsx")).unwrap()[..2], b"PK");
         assert_eq!(fs::read_dir(d.join("a")).unwrap().count(), 2, "no temp file left");
-        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

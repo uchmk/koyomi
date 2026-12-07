@@ -18,3 +18,6 @@ ito-proc = { git = "https://github.com/uchmk/ito", rev = "41228a433b1e3e313ddc9f
 koyomi-zip = { path = "../koyomi-zip" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 roxmltree = "0.20"
+
+[dev-dependencies]
+tempfile = "3"

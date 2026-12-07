@@ -269,15 +269,14 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_junction_is_listed_as_a_link_and_a_listing_through_it_is_refused() {
-        let base = std::env::temp_dir().join(format!("koyomi-dir-list-junction-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
+        let guard = crate::testtmp::tmp("dir-list-junction");
+        let base = &*guard;
         let target = base.join("target");
         std::fs::create_dir_all(target.join("inner")).unwrap();
         let junction = base.join("jn");
         let made = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(&junction).arg(&target).output();
         if !made.is_ok_and(|o| o.status.success()) {
             eprintln!("skipped: a junction could not be made here");
-            let _ = std::fs::remove_dir_all(&base);
             return;
         }
         // Every read first and the folder removed before any assert, so a failing assert leaves nothing behind.
@@ -287,7 +286,6 @@ mod tests {
         // The same options straight through ito, to see which refusal it is (not any error that quotes the path).
         let direct = ito_filepick::list_local_with(junction.to_str().unwrap(), &ito_filepick::ListOptions::strict(MAX_ENTRIES));
         let _ = std::fs::remove_dir_all(&junction);
-        let _ = std::fs::remove_dir_all(&base);
         let top: Listing = top.expect("the temp folder lists");
         let link = top.entries.iter().find(|e| e.name == "jn").expect("the junction is listed");
         assert!(link.link, "{link:?}");

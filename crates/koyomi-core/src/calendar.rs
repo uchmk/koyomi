@@ -706,14 +706,14 @@ mod tests {
 
     #[test]
     fn a_folder_of_calendars_names_the_bad_ones() {
-        let dir = std::env::temp_dir().join(format!("koyomi-core-cals-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        assert!(Calendars::load(&dir).map.is_empty());
-        std::fs::create_dir_all(&dir).unwrap();
+        let guard = crate::testtmp::tmp("core-cals");
+        let dir = &*guard;
+        assert!(Calendars::load(dir).map.is_empty());
+        std::fs::create_dir_all(dir).unwrap();
         std::fs::write(dir.join("会社.toml"), "format = 1\nholidays = \"japan\"\n").unwrap();
         std::fs::write(dir.join("壊れ.toml"), "format = 1\nholidays = \"x\"\n").unwrap();
         std::fs::write(dir.join("memo.txt"), "x").unwrap();
-        let cals = Calendars::load(&dir);
+        let cals = Calendars::load(dir);
         assert_eq!(cals.map.keys().collect::<Vec<_>>(), ["会社"]);
         assert_eq!(cals.bad, [Bad { calendar: Some("壊れ".to_owned()), line: line(msg::CAL_HOLIDAYS_VALUE, &["壊れ"]) }]);
         assert_eq!(cals.problem("会社"), None);
@@ -723,7 +723,6 @@ mod tests {
         let by = cals.cautions_by_calendar(d("2027-12-01"), 90);
         assert_eq!(by.keys().collect::<Vec<_>>(), ["会社", "壊れ"]);
         assert!(by["会社"].len() == 1 && by["壊れ"][0] == line(msg::CAL_HOLIDAYS_VALUE, &["壊れ"]));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -756,20 +755,19 @@ mod tests {
 
     #[test]
     fn a_table_in_the_folder_goes_to_every_calendar_and_a_bad_one_is_named() {
-        let dir = std::env::temp_dir().join(format!("koyomi-core-table-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let guard = crate::testtmp::tmp("core-table");
+        let dir = &*guard;
+        std::fs::create_dir_all(dir).unwrap();
         std::fs::write(dir.join("会社.toml"), "format = 1\nholidays = \"japan\"\n").unwrap();
         std::fs::write(dir.join(TABLE_FILE), "日付,名前\n2028/1/1,元日\n").unwrap();
-        let cals = Calendars::load(&dir);
+        let cals = Calendars::load(dir);
         assert!(cals.bad.is_empty());
         assert_eq!(cals.map["会社"].until(), Some(d("2028-12-31")));
         assert!(cals.cautions(d("2027-12-01"), 90).is_empty());
         std::fs::write(dir.join(TABLE_FILE), "日付,名前\nx,y\n").unwrap();
-        let cals = Calendars::load(&dir);
+        let cals = Calendars::load(dir);
         assert_eq!(cals.bad, [Bad { calendar: None, line: msg::line(msg::TABLE_DATE_UNREADABLE, &["2", "x"]) }]);
         assert_eq!(cals.map["会社"].until(), Some(japan::UNTIL));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

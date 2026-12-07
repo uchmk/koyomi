@@ -188,20 +188,20 @@ mod tests {
     /// A path that is gone opens the nearest folder above it that is there.
     #[test]
     fn a_missing_path_opens_its_nearest_existing_parent() {
-        let dir = std::env::temp_dir().join(format!("koyomi-paths-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let guard = crate::testtmp::tmp("paths");
+        let dir = &*guard;
+        std::fs::create_dir_all(dir).unwrap();
         let file = dir.join("a.log");
         std::fs::write(&file, "x").unwrap();
         assert_eq!(open_target(&file), (file.clone(), false), "a file opens itself");
-        assert_eq!(open_target(&dir), (dir.clone(), true), "a folder opens itself");
-        assert_eq!(open_target(&dir.join("gone.log")), (dir.clone(), true));
-        assert_eq!(open_target(&dir.join("gone").join("deeper").join("x.log")), (dir.clone(), true));
+        assert_eq!(open_target(dir), (dir.to_path_buf(), true), "a folder opens itself");
+        assert_eq!(open_target(&dir.join("gone.log")), (dir.to_path_buf(), true));
+        assert_eq!(open_target(&dir.join("gone").join("deeper").join("x.log")), (dir.to_path_buf(), true));
         assert_eq!(
             open_target(Path::new("koyomi-no-such-dir-x/a.csv")),
             (PathBuf::from("."), true),
             "a relative path falls back to the current folder"
         );
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// The copied text is the plain path.

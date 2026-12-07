@@ -361,11 +361,8 @@ mod tests {
         NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
     }
 
-    fn fresh(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("koyomi-retain-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    fn fresh(name: &str) -> crate::testtmp::Tmp {
+        crate::testtmp::tmp(&format!("retain-{name}"))
     }
 
     fn put(state: &Path, logs: &[&str], history: &[&str], others: &[&str]) {

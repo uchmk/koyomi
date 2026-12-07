@@ -3980,7 +3980,7 @@ mod tests {
         assert!(matches!(as_peek(&over("ito", peek("h"))), Some(("ito", proto::PeekKind::Ssh, "h", 22))));
         assert!(as_peek(&Request::Status).is_none() && as_peek(&over("ito", Request::Status)).is_none());
 
-        let paths = temp_paths("host-peek");
+        let (_tmp, paths) = temp_paths("host-peek");
         let mut s = State::new(paths);
         let connected = Arc::new(AtomicBool::new(false));
         let seen = connected.clone();
@@ -4081,15 +4081,15 @@ mod tests {
         }
     }
 
-    fn db_state(tag: &str, config: &str, probe: db_test::RunFn) -> (State, Arc<ThreadStore>) {
-        let paths = temp_paths(tag);
+    fn db_state(tag: &str, config: &str, probe: db_test::RunFn) -> (crate::testtmp::Tmp, State, Arc<ThreadStore>) {
+        let (tmp, paths) = temp_paths(tag);
         std::fs::write(&paths.config, config).unwrap();
         let mut s = State::new(paths);
         let store = Arc::new(ThreadStore::default());
         store.items.lock().unwrap().insert("koyomi-db-main".into(), "saved-pw".into());
         s.secrets = store.clone();
         s.db_run = probe;
-        (s, store)
+        (tmp, s, store)
     }
 
     #[test]
@@ -4101,7 +4101,7 @@ mod tests {
         assert!(as_db_test(&Request::Status).is_none() && as_db_test(&over("ito", Request::Status)).is_none());
         assert!(as_peek(&test()).is_none());
         let (probe, seen) = fake_probe(Ok(()));
-        let (mut s, _) = db_state("db-test-answer", "", probe);
+        let (_tmp, mut s, _) = db_state("db-test-answer", "", probe);
         let e = s.answer(&test()).unwrap_err();
         assert!(msg::DB_TEST_STOPPED.is_in(&e), "{e}");
         assert!(s.answer(&over("ito", test())).is_err());
@@ -4122,7 +4122,7 @@ mod tests {
     #[test]
     fn a_typed_value_that_looks_like_a_secret_reference_reaches_the_probe_as_it_is_and_on_the_workers_thread() {
         let (probe, seen) = fake_probe(Ok(()));
-        let (mut s, store) = db_state("db-test-literal", DB_CONFIG, probe);
+        let (_tmp, mut s, store) = db_state("db-test-literal", DB_CONFIG, probe);
         let r = db_test_through(&mut s, &db_test_req("postgres://u@h/d", Some("main"), Some("secret:abc")));
         assert_eq!(r, Ok(String::new()));
         let seen = seen.lock().unwrap();
@@ -4135,7 +4135,7 @@ mod tests {
     #[test]
     fn the_saved_password_is_read_on_the_worker_and_only_for_the_same_server_user_and_tls() {
         let (probe, seen) = fake_probe(Ok(()));
-        let (mut s, store) = db_state("db-test-saved", DB_CONFIG, probe);
+        let (_tmp, mut s, store) = db_state("db-test-saved", DB_CONFIG, probe);
         let r = db_test_through(&mut s, &db_test_req("postgres://app@DB.example/sales", Some("main"), None));
         assert_eq!(r, Ok(String::new()));
         assert_eq!(seen.lock().unwrap()[0].0, "saved-pw");
@@ -4152,7 +4152,7 @@ mod tests {
     #[test]
     fn a_test_that_cannot_start_is_refused_with_its_own_line() {
         let (probe, seen) = fake_probe(Ok(()));
-        let (mut s, store) = db_state("db-test-refused", DB_CONFIG, probe);
+        let (_tmp, mut s, store) = db_state("db-test-refused", DB_CONFIG, probe);
         let id = |r: Result<String, String>| r.unwrap_err();
         let e = id(db_test_through(&mut s, &db_test_req("postgres://app@db.example/sales", Some("nope"), None)));
         assert!(msg::REGISTRY_NAME_UNKNOWN.is_in(&e), "{e}");
@@ -4196,7 +4196,7 @@ mod tests {
             }
             Ok(())
         });
-        let (mut s, _) = db_state("db-test-cap", "", blocking);
+        let (_tmp, mut s, _) = db_state("db-test-cap", "", blocking);
         let mut rxs = Vec::new();
         for _ in 0..3 {
             let (tx, rx) = std::sync::mpsc::sync_channel(1);
@@ -4243,11 +4243,12 @@ mod tests {
         }
     }
 
-    fn dir_state(tag: &str, lister: dir_list::Lister, slow: Duration) -> State {
-        let mut s = State::new(temp_paths(tag));
+    fn dir_state(tag: &str, lister: dir_list::Lister, slow: Duration) -> (crate::testtmp::Tmp, State) {
+        let (tmp, paths) = temp_paths(tag);
+        let mut s = State::new(paths);
         s.dir_lister = lister;
         s.dir_slow = slow;
-        s
+        (tmp, s)
     }
 
     /// A lister that waits for `gate` (at most 5 s) and then lists nothing. It never reads a disk.
@@ -4297,7 +4298,7 @@ mod tests {
             assert_eq!(path, dir_path());
             Ok(ito_filepick::Listing::new(vec![ito_filepick::Entry::dir("a"), ito_filepick::Entry::file("b").size(3)]))
         });
-        let mut s = dir_state("dir-list-ok", lister, dir_list::SLOW);
+        let (_tmp, mut s) = dir_state("dir-list-ok", lister, dir_list::SLOW);
         let rx = dir_ask(&mut s, "", dir_path());
         let listing: ito_filepick::Listing = serde_json::from_str(&dir_wait(&mut s, &rx).unwrap()).unwrap();
         assert_eq!(listing.entries.len(), 2);
@@ -4316,7 +4317,7 @@ mod tests {
             t.store(true, Ordering::Relaxed);
             Ok(ito_filepick::Listing::new(Vec::new()))
         });
-        let mut s = dir_state("dir-list-bad", lister, dir_list::SLOW);
+        let (_tmp, mut s) = dir_state("dir-list-bad", lister, dir_list::SLOW);
         let mut bad = vec!["", "relative", "a\0b"];
         if cfg!(windows) {
             bad.extend([r"\\server\share", r"\\?\C:\x"]);
@@ -4333,7 +4334,7 @@ mod tests {
     #[test]
     fn at_most_two_listings_run_and_the_engines_stop_ends_them() {
         let gate = Arc::new(AtomicBool::new(false));
-        let mut s = dir_state("dir-list-cap", gated_lister(&gate), Duration::from_secs(5));
+        let (_tmp, mut s) = dir_state("dir-list-cap", gated_lister(&gate), Duration::from_secs(5));
         let rxs: Vec<DirReply> = (0..3).map(|_| dir_ask(&mut s, "", dir_path())).collect();
         let e = rxs[2].try_recv().expect("the third is refused at once").unwrap_err();
         assert!(msg::DIR_LIST_BUSY.is_in(&e), "{e}");
@@ -4355,7 +4356,7 @@ mod tests {
     #[test]
     fn a_slow_read_frees_its_slot_but_keeps_its_count_and_its_late_result_is_lost() {
         let gate = Arc::new(AtomicBool::new(false));
-        let mut s = dir_state("dir-list-slow", gated_lister(&gate), Duration::from_millis(30));
+        let (_tmp, mut s) = dir_state("dir-list-slow", gated_lister(&gate), Duration::from_millis(30));
         let rx = dir_ask(&mut s, "", dir_path());
         let e = dir_wait(&mut s, &rx).unwrap_err();
         assert!(msg::DIR_LIST_SLOW.is_in(&e), "{e}");
@@ -4374,7 +4375,7 @@ mod tests {
     #[test]
     fn lingering_reads_are_capped_and_the_cap_is_atomic() {
         let gate = Arc::new(AtomicBool::new(false));
-        let mut s = dir_state("dir-list-linger", gated_lister(&gate), Duration::from_millis(20));
+        let (_tmp, mut s) = dir_state("dir-list-linger", gated_lister(&gate), Duration::from_millis(20));
         for _ in 0..dir_list::LINGER_MAX {
             let rx = dir_ask(&mut s, "", dir_path());
             assert!(msg::DIR_LIST_SLOW.is_in(&dir_wait(&mut s, &rx).unwrap_err()));
@@ -4397,7 +4398,7 @@ mod tests {
     #[test]
     fn a_panicking_read_and_a_failed_spawn_answer_stopped_and_give_the_count_back() {
         let lister: dir_list::Lister = Arc::new(|_| panic!("boom"));
-        let mut s = dir_state("dir-list-panic", lister, dir_list::SLOW);
+        let (_tmp, mut s) = dir_state("dir-list-panic", lister, dir_list::SLOW);
         let rx = dir_ask(&mut s, "", dir_path());
         let e = dir_wait(&mut s, &rx).unwrap_err();
         assert!(msg::DIR_LIST_STOPPED.is_in(&e), "{e}");
@@ -4413,7 +4414,7 @@ mod tests {
     #[test]
     fn an_expired_dir_list_starts_nothing_and_a_far_admin_over_http_runs() {
         let gate = Arc::new(AtomicBool::new(true));
-        let mut s = dir_state("dir-list-over", gated_lister(&gate), dir_list::SLOW);
+        let (_tmp, mut s) = dir_state("dir-list-over", gated_lister(&gate), dir_list::SLOW);
         let (tx, rx) = mpsc::sync_channel(1);
         s.start_dir_list("", dir_path(), tx, Arc::new(AtomicBool::new(true)));
         assert!(rx.try_recv().is_err());
@@ -4431,7 +4432,8 @@ mod tests {
 
     #[test]
     fn dir_places_answer_the_style_and_a_listing_never_runs_on_the_loop() {
-        let mut s = State::new(temp_paths("dir-places"));
+        let (_tmp, paths) = temp_paths("dir-places");
+        let mut s = State::new(paths);
         let reply: proto::PlacesReply = serde_json::from_str(&s.answer(&Request::DirPlaces { ticket: 1 }).unwrap()).unwrap();
         assert_eq!(reply.style, ito_filepick::local_style());
         let e = s.answer(&Request::DirList { path: dir_path().to_owned(), ticket: 2 }).unwrap_err();
@@ -4575,15 +4577,15 @@ run = [\"x\"]
         assert!(!wait_over(std::slice::from_ref(&r), "経理/他", day));
     }
 
-    fn temp_paths(tag: &str) -> Paths {
-        let root = std::env::temp_dir().join(format!("koyomi-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+    fn temp_paths(tag: &str) -> (crate::testtmp::Tmp, Paths) {
+        let guard = crate::testtmp::tmp(tag);
+        let root = &*guard;
         let app = root.join("app");
         let state = root.join("state");
         std::fs::create_dir_all(app.join("jobnets")).unwrap();
         std::fs::create_dir_all(app.join("calendars")).unwrap();
         std::fs::create_dir_all(&state).unwrap();
-        Paths {
+        let paths = Paths {
             jobnets: app.join("jobnets"),
             calendars: app.join("calendars"),
             config: app.join("koyomi.toml"),
@@ -4592,7 +4594,8 @@ run = [\"x\"]
             next: state.join("next.toml"),
             app,
             state,
-        }
+        };
+        (guard, paths)
     }
 
     fn standing_of(s: &State, id: &str) -> Option<Standing> {
@@ -4603,7 +4606,7 @@ run = [\"x\"]
     /// held net stays refused; a run that began and lost its copy is refused with the path.
     #[test]
     fn a_run_that_never_began_reruns_from_the_start() {
-        let paths = temp_paths("rerun-never-began");
+        let (_tmp, paths) = temp_paths("rerun-never-began");
         let mut s = State::new(paths.clone());
         let net = "format = 1\n\n[[job]]\nid = \"a\"\nrun = [\"koyomi-no-such-program\"]\n";
         s.save("経理/集計", net, None, false).unwrap();
@@ -4638,13 +4641,12 @@ run = [\"x\"]
         std::fs::remove_file(&copy).unwrap();
         let e = s.rerun(&again, None, None).unwrap_err();
         assert!(msg::RERUN_COPY_UNREADABLE.is_in(&e) && e.contains("definition.toml"), "{e}");
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// `Request::RunDefinition` answers the text of the copy as written, and says why when there is none.
     #[test]
     fn a_run_definition_is_the_copy_and_says_why_when_there_is_none() {
-        let paths = temp_paths("run-definition");
+        let (_tmp, paths) = temp_paths("run-definition");
         let mut s = State::new(paths.clone());
         let net = "format = 1\n\n[[job]]\nid = \"a\"\nrun = [\"koyomi-no-such-program\"]\nenv = { K = \"secret:token\" }\n";
         s.save("経理/集計", net, None, false).unwrap();
@@ -4665,13 +4667,12 @@ run = [\"x\"]
         std::fs::remove_file(&copy).unwrap();
         let e = ask(&mut s, &id).unwrap_err();
         assert!(msg::RUN_DEFINITION_GONE.is_in(&e) && e.contains("definition.toml"), "{e}");
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// `Request::RunCommands` answers the text of `commands.toml`, and says why when there is none.
     #[test]
     fn run_commands_are_the_copy_and_say_why_when_there_is_none() {
-        let paths = temp_paths("run-commands");
+        let (_tmp, paths) = temp_paths("run-commands");
         let mut s = State::new(paths.clone());
         let net = "format = 1
 
@@ -4696,7 +4697,6 @@ run = [\"koyomi-no-such-program\", \"{date:%Y%m%d}\"]
         std::fs::remove_file(&file).unwrap();
         let e = ask(&mut s, &id).unwrap_err();
         assert!(msg::RUN_COMMANDS_GONE.is_in(&e) && e.contains("commands.toml"), "{e}");
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// Every start records the calendar the net counts by, as the real scan resolved it (the group's
@@ -4704,7 +4704,7 @@ run = [\"koyomi-no-such-program\", \"{date:%Y%m%d}\"]
     #[test]
     fn a_start_records_the_calendar_the_run_went_by() {
         use koyomi_core::run::WentBy;
-        let paths = temp_paths("went-by");
+        let (_tmp, paths) = temp_paths("went-by");
         let mut s = State::new(paths.clone());
         let net = "format = 1\n\n[[job]]\nid = \"a\"\nrun = [\"koyomi-no-such-program\"]\n";
         // The calendar and the group's file are on disk, and the engine's own scan hands the runner the table.
@@ -4724,13 +4724,12 @@ run = [\"koyomi-no-such-program\", \"{date:%Y%m%d}\"]
             let missed = s.runner.not_run(&def, day.and_hms_opt(9, 0, 0).unwrap(), RunState::Missed, "x").unwrap();
             assert_eq!(s.runner.previous(&missed).unwrap().went_by, Some(want));
         }
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// H1: a job is held and let go through held.toml, which keeps the jobs.
     #[test]
     fn a_job_is_held_and_let_go_through_the_held_file() {
-        let paths = temp_paths("hold-job");
+        let (_tmp, paths) = temp_paths("hold-job");
         let mut s = State::new(paths.clone());
         let net = "format = 1
 
@@ -4752,7 +4751,6 @@ run = [\"x.exe\"]
         assert!(msg::HOLD_JOB_NOT.is_in(&s.release_job("経理/集計", "a").unwrap_err()));
         let back = Held::parse(&std::fs::read_to_string(&paths.held).unwrap()).unwrap();
         assert!(back.jobs.is_empty());
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// 30.4: a difference without a choice is refused and nothing is written.
@@ -4760,7 +4758,7 @@ run = [\"x.exe\"]
     /// 30.6: rename adds beside, skip leaves; a broken bundle is refused whatever the choice.
     #[test]
     fn an_import_is_planned_decided_kept_and_comes_in_unconfirmed() {
-        let paths = temp_paths("import");
+        let (_tmp, paths) = temp_paths("import");
         let mut s = State::new(paths.clone());
         let one = "format = 1\nname = \"一\"\n\n[[job]]\nid = \"a\"\nrun = [\"x.exe\"]\n";
         let two = "format = 1\nname = \"二\"\n\n[[job]]\nid = \"a\"\nrun = [\"y.exe\"]\n";
@@ -4833,12 +4831,11 @@ run = [\"x.exe\"]
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect();
         assert_eq!(names.len(), 3, "{names:?}");
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     #[test]
     fn skip_next_takes_the_next_times_in_turn_and_cancel_takes_them_back() {
-        let paths = temp_paths("skipnext");
+        let (_tmp, paths) = temp_paths("skipnext");
         let mut s = State::new(paths.clone());
         let net = "format = 1
 [[when]]
@@ -4863,13 +4860,12 @@ run = [\"x.exe\"]
         assert_eq!(s.snapshot().skips.len(), 2);
         assert!(s.skip_next("経理/夜", true).is_ok());
         assert!(s.held.skips.is_empty());
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// An import of settings that `koyomi check` refuses writes nothing, even on overwrite.
     #[test]
     fn import_refuses_settings_that_check_refuses() {
-        let paths = temp_paths("import-bad");
+        let (_tmp, paths) = temp_paths("import-bad");
         let mut s = State::new(paths.clone());
         let bad = "format = 1\n\n[settings]\nkeep_days = 30\n\n[settings.notify]\nwebhooks = [\"secret:x\"]\n";
         let before = std::fs::read_to_string(&paths.config).ok();
@@ -4885,13 +4881,12 @@ run = [\"x.exe\"]
             );
         }
         assert_eq!(std::fs::read_to_string(&paths.config).ok(), before, "nothing written");
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// A warning about one net's file stops that net from being approved, not the others.
     #[test]
     fn approve_refuses_only_the_net_with_a_warning() {
-        let paths = temp_paths("approve-own");
+        let (_tmp, paths) = temp_paths("approve-own");
         let mut s = State::new(paths.clone());
         let net = "format = 1
 name = \"n\"
@@ -4915,12 +4910,11 @@ run = [\"x.exe\"]
         assert_eq!(s.approve("経理/乙", &b), Ok(msg::note(msg::N_NET_APPROVED, &["経理/乙"])));
         assert_eq!(standing_of(&s, "経理/乙"), Some(Standing::Confirmed));
         assert_ne!(standing_of(&s, "経理/甲"), Some(Standing::Confirmed));
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     #[test]
     fn a_when_that_cannot_come_is_a_caution_and_approving_goes_on() {
-        let paths = temp_paths("when-caution");
+        let (_tmp, paths) = temp_paths("when-caution");
         let mut s = State::new(paths.clone());
         // Someone else's lock: the engine a person runs never sees it (or no session is seen at all).
         let other = r#"format = 1
@@ -4946,12 +4940,11 @@ run = ["x.exe"]
         assert!(warnings_about(&paths, &snap.warnings, &snap.defs, "保守/乙.toml").is_empty());
         let sha = s.defs.iter().find(|d| d.id == "保守/乙").unwrap().sha256.clone();
         assert_eq!(s.approve("保守/乙", &sha), Ok(msg::note(msg::N_NET_APPROVED, &["保守/乙"])));
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     #[test]
     fn a_save_is_checked_kept_and_confirmed_and_a_restore_is_not() {
-        let paths = temp_paths("save");
+        let (_tmp, paths) = temp_paths("save");
         let mut s = State::new(paths.clone());
         assert!(s.warnings.is_empty(), "{:?}", s.warnings);
         let one = "format = 1\nname = \"一\"\n\n[[job]]\nid = \"a\"\nrun = [\"x.exe\"]\n";
@@ -5010,13 +5003,12 @@ run = ["x.exe"]
         assert!(s.save("経理/集計", two, Some(&hash), true).is_ok());
         assert_eq!(Versions::parse(&s.versions("経理/集計").unwrap()).unwrap().versions.len(), 3);
         assert_eq!(standing_of(&s, "経理/集計"), Some(Standing::Confirmed));
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// What comes over HTTP is written as a save is, but stays unconfirmed until the window confirms it.
     #[test]
     fn a_proposal_is_written_but_left_unconfirmed() {
-        let paths = temp_paths("propose");
+        let (_tmp, paths) = temp_paths("propose");
         let mut s = State::new(paths.clone());
         let one = "format = 1\nname = \"一\"\n\n[[job]]\nid = \"a\"\nrun = [\"x.exe\"]\n";
         let two = "format = 1\nname = \"二\"\n\n[[job]]\nid = \"a\"\nrun = [\"y.exe\"]\n";
@@ -5046,12 +5038,11 @@ run = ["x.exe"]
         assert!(over_http(&Request::Propose { id: "経理/集計".into(), text: two.into(), base_sha256: None }));
         assert!(!over_http(&Request::Save { id: "経理/集計".into(), text: two.into(), base_sha256: None, force: true }));
         assert_eq!(proto::door_needs(&Request::Approve { id: "経理/集計".into(), sha256: two_hash }), Some(koyomi_core::role::Role::Admin));
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     #[test]
     fn a_reference_that_cannot_be_followed_keeps_its_id_and_names_the_referrer() {
-        let paths = temp_paths("rename-unfollowed");
+        let (_tmp, paths) = temp_paths("rename-unfollowed");
         let mut s = State::new(paths.clone());
         let parent = "format = 1
 name = \"親\"
@@ -5068,12 +5059,11 @@ run = [\"x.exe\"]
         let head = msg::line(msg::RETARGET_UNFOLLOWED, &["経理/親"]);
         assert_eq!(err, msg::note(msg::N_RENAMED_REFS_FAILED, &[&head, "経理/子"]));
         assert!(paths.jobnets.join("経理/親.toml").exists() && !paths.jobnets.join("総務/親.toml").exists());
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     #[test]
     fn a_rename_carries_the_net_and_fixes_its_users_a_copy_is_unconfirmed_and_a_delete_is_kept() {
-        let paths = temp_paths("rename");
+        let (_tmp, paths) = temp_paths("rename");
         let mut s = State::new(paths.clone());
         let parent = "format = 1\nname = \"親\"\n[[job]]\nid = \"a\"\nrun = [\"x.exe\"]\n";
         let child = "format = 1\nname = \"子\" # 親を呼ぶ\n[[job]]\nid = \"k\"\nkind = \"jobnet\"\nuse = \"経理/親\"\n";
@@ -5119,7 +5109,6 @@ run = [\"x.exe\"]
         // Brought back by a restore, unconfirmed.
         assert!(s.restore("経理/子", &versions[0]).is_ok());
         assert_eq!(standing_of(&s, "経理/子"), Some(Standing::Unconfirmed));
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     fn day(text: &str) -> NaiveDate {
@@ -5129,7 +5118,7 @@ run = [\"x.exe\"]
     /// One line, one ID: a net naming a missing calendar is refused with E3106 at the head and no second ID inside.
     #[test]
     fn a_refused_save_carries_one_id_only() {
-        let paths = temp_paths("one-id");
+        let (_tmp, paths) = temp_paths("one-id");
         let mut s = State::new(paths);
         let text = "format = 1
 calendar = \"無い\"
@@ -5146,7 +5135,7 @@ run = [\"x.exe\"]
     /// TODO 110: a definition staged for a day takes over on it, approved, the old one kept.
     #[test]
     fn a_staged_definition_takes_over_on_its_day_and_not_before() {
-        let paths = temp_paths("stage");
+        let (_tmp, paths) = temp_paths("stage");
         let mut s = State::new(paths.clone());
         let now = "format = 1\nname = \"締め\"\n[[job]]\nid = \"a\"\nrun = [\"x.exe\"]\n";
         let next = "format = 1\nname = \"締め\"\n[[job]]\nid = \"a\"\nrun = [\"y.exe\"]\n";
@@ -5174,14 +5163,13 @@ run = [\"x.exe\"]
         assert!(s.staged.next.is_empty() && s.staged_failed.is_empty());
         assert!(koyomi_core::next::Store::load(&paths.next).unwrap().next.is_empty());
         assert_eq!(Versions::parse(&s.versions("経理/締め").unwrap()).unwrap().versions.len(), 1);
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// TODO 110: a staged text changed by hand takes over unconfirmed; one with a fault stays
     /// staged, shown as a caution, until it is fixed or dropped.
     #[test]
     fn a_staged_text_edited_by_hand_switches_unconfirmed_and_a_broken_one_waits() {
-        let paths = temp_paths("stage-hand");
+        let (_tmp, paths) = temp_paths("stage-hand");
         let mut s = State::new(paths.clone());
         let net = |run: &str| format!("format = 1\n[[job]]\nid = \"a\"\nrun = [\"{run}\"]\n");
         assert!(s.save("経理/a", &net("a.exe"), None, false).is_ok());
@@ -5222,14 +5210,13 @@ run = [\"x.exe\"]
         assert!(s.stage_on("経理/b", &net("b3.exe"), day("2026-12-01"), today).is_err());
         assert!(s.unstage("経理/b").is_err());
         assert_eq!(std::fs::read_to_string(&paths.next).unwrap(), "next = [[");
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// TODO 110: a rename takes what was staged with it, and points staged texts at the new
     /// name; a delete drops it.
     #[test]
     fn a_rename_carries_what_was_staged_and_a_delete_drops_it() {
-        let paths = temp_paths("stage-rename");
+        let (_tmp, paths) = temp_paths("stage-rename");
         let mut s = State::new(paths.clone());
         let parent = "format = 1\nname = \"親\"\n[[job]]\nid = \"a\"\nrun = [\"x.exe\"]\n";
         let child = "format = 1\nname = \"子\"\n[[job]]\nid = \"k\"\nkind = \"jobnet\"\nuse = \"経理/親\"\n";
@@ -5260,12 +5247,11 @@ run = [\"x.exe\"]
         assert!(s.delete("経理/子").is_ok());
         assert!(s.staged.next.is_empty());
         assert!(koyomi_core::next::Store::load(&paths.next).unwrap().next.is_empty());
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     #[test]
     fn a_copy_or_rename_retitles_a_net_still_named_by_its_old_file_and_keeps_a_custom_title() {
-        let paths = temp_paths("retitle");
+        let (_tmp, paths) = temp_paths("retitle");
         let mut s = State::new(paths.clone());
         let plain = "# note
 format = 1
@@ -5296,12 +5282,11 @@ run = [\"x.exe\"]
         assert!(s.copy("g/me", "g/me-3", Some("")).is_ok());
         assert!(!std::fs::read_to_string(paths.jobnets.join("g/me-3.toml")).unwrap().contains("name = \"Month"));
         assert_eq!(label(&s, "g/me-3").as_deref(), Some("me-3"));
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     #[test]
     fn a_replace_shows_the_lines_and_with_apply_writes_them_unconfirmed_and_kept() {
-        let paths = temp_paths("replace");
+        let (_tmp, paths) = temp_paths("replace");
         let mut s = State::new(paths.clone());
         let one = "format = 1
 name = \"一\"
@@ -5338,30 +5323,29 @@ run = [\"x.exe\"]
         assert_eq!(standing_of(&s, "経理/一"), Some(Standing::Unconfirmed));
         assert_eq!(standing_of(&s, "経理/二"), Some(Standing::Confirmed));
         assert_eq!(Versions::parse(&s.versions("経理/一").unwrap()).unwrap().versions.len(), 1);
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     #[test]
     fn a_snapshot_survives_the_door() {
         let net =
             "format = 1\nname = \"月次締め\"\ncalendar = \"会社\"\n[[job]]\nid = \"a\"\nrun = [\"x.exe\", \"-v\"]\npos = [1.0, 2.0]\n";
-        let dir = std::env::temp_dir().join(format!("koyomi-snap-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let guard = crate::testtmp::tmp("snap");
+        let dir = &*guard;
         std::fs::create_dir_all(dir.join("経理")).unwrap();
         std::fs::write(dir.join("経理/月次締め.toml"), net).unwrap();
         std::fs::create_dir_all(dir.join("共通")).unwrap();
         std::fs::write(dir.join("共通/壊れ.toml"), "format = 1\nrnu = 1\n").unwrap();
-        let cal_dir = std::env::temp_dir().join(format!("koyomi-snap-cals-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&cal_dir);
-        std::fs::create_dir_all(&cal_dir).unwrap();
+        let guard = crate::testtmp::tmp("snap-cals");
+        let cal_dir = &*guard;
+        std::fs::create_dir_all(cal_dir).unwrap();
         std::fs::write(
             cal_dir.join("会社.toml"),
             "format = 1\nholidays = \"japan\"\nweekly_off = [\"sat\", \"sun\"]\nclosed = [2026-11-20, { date = 2026-12-29, name = \"年末\" }]\nopen = [{ date = 2026-11-21, name = \"棚卸\" }]\n",
         )
         .unwrap();
-        let cals = Calendars::load(&cal_dir);
+        let cals = Calendars::load(cal_dir);
         let snap = Snapshot {
-            defs: scan_in(&dir, &Store::default(), &cals),
+            defs: scan_in(dir, &Store::default(), &cals),
             warnings: vec!["w".into()],
             notes: vec!["n".into()],
             held: vec!["共通/x".into()],
@@ -5405,14 +5389,12 @@ run = [\"x.exe\"]
         let cal = &back.calendars["会社"];
         assert_eq!(cal.closed.len(), 2);
         assert_eq!(cal.open.values().next().map(String::as_str), Some("棚卸"));
-        let _ = std::fs::remove_dir_all(&dir);
-        let _ = std::fs::remove_dir_all(&cal_dir);
     }
 
     /// W1: a stage made by a window of another PC says what it saw; one over a change it did not see is refused.
     #[test]
     fn a_stage_made_over_another_persons_change_is_refused() {
-        let paths = temp_paths("stage-expect");
+        let (_tmp, paths) = temp_paths("stage-expect");
         let mut s = State::new(paths.clone());
         let net = |run: &str| format!("format = 1\n[[job]]\nid = \"a\"\nrun = [\"{run}\"]\n");
         assert!(s.save("経理/a", &net("a.exe"), None, false).is_ok());
@@ -5451,13 +5433,12 @@ run = [\"x.exe\"]
         assert!(stage(&mut s, net("a5.exe"), "2026-12-07", &seen(&live, Some(before.seal()))).is_err());
         // Without `expect` (the CLI) nothing is compared.
         assert!(s.stage_on("経理/a", &net("a6.exe"), day("2026-12-08"), today).is_ok());
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// W1: a calendar is put, renamed and deleted by the engine; the old text stays under `versions/_calendars/`.
     #[test]
     fn a_calendar_is_put_renamed_and_deleted_with_its_versions_kept() {
-        let paths = temp_paths("calendar-ops");
+        let (_tmp, paths) = temp_paths("calendar-ops");
         let mut s = State::new(paths.clone());
         let one = "format = 1\nholidays = \"japan\"\nweekly_off = [\"sat\", \"sun\"]\n";
         let two = "format = 1\nholidays = \"none\"\nweekly_off = [\"sun\"]\n";
@@ -5499,13 +5480,12 @@ run = [\"x.exe\"]
             assert!(s.calendar_delete(bad, "x").is_err(), "{bad:?}");
         }
         assert!(!paths.app.join("x.toml").exists() && !paths.calendars.join("..").join("x.toml").exists());
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// W1: the holiday table is written as it came, over the one there (kept), and only when it reads.
     #[test]
     fn a_holiday_table_replaces_the_one_there_and_keeps_it() {
-        let paths = temp_paths("holiday-table");
+        let (_tmp, paths) = temp_paths("holiday-table");
         let mut s = State::new(paths.clone());
         let csv = "国民の祝日・休日月日,国民の祝日・休日名称\r\n2026/1/1,元日\r\n2026/1/12,成人の日\r\n";
         let file = paths.calendars.join(koyomi_core::calendar::TABLE_FILE);
@@ -5525,13 +5505,12 @@ run = [\"x.exe\"]
         assert!(s.holiday_table(sjis).is_ok());
         assert_eq!(std::fs::read(&file).unwrap(), sjis);
         assert_eq!(std::fs::read_dir(&kept).unwrap().count(), 2, "the table it replaced was kept too");
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// The next free name of a version is `stamp`, then `stamp-2`, `stamp-3`.
     #[test]
     fn free_version_skips_the_names_that_are_taken() {
-        let paths = temp_paths("free-version");
+        let (_tmp, paths) = temp_paths("free-version");
         let dir = paths.app.join("v");
         std::fs::create_dir_all(&dir).unwrap();
         assert_eq!(free_version(&dir, "20260101-000000", "toml"), "20260101-000000");
@@ -5540,13 +5519,12 @@ run = [\"x.exe\"]
         std::fs::write(dir.join("20260101-000000-2.toml"), "").unwrap();
         assert_eq!(free_version(&dir, "20260101-000000", "toml"), "20260101-000000-3");
         assert_eq!(free_version(&dir, "20260101-000000", "csv"), "20260101-000000", "another extension is another name");
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// A file that cannot be read is not "no file": the copy is not skipped, and nothing is created.
     #[test]
     fn a_file_that_cannot_be_read_stops_the_keeping_and_creates_nothing() {
-        let paths = temp_paths("keep-unreadable");
+        let (_tmp, paths) = temp_paths("keep-unreadable");
         let s = State::new(paths.clone());
         let dir = paths.state.join("versions/x");
         let not_a_file = paths.app.join("is-a-folder.toml");
@@ -5557,13 +5535,12 @@ run = [\"x.exe\"]
         // No file at all is nothing to keep.
         assert!(s.keep_copy(&paths.app.join("none.toml"), &dir, "toml").is_ok());
         assert!(!dir.exists());
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// W1: the snapshot carries the nets a warning bears on and the engine's UTC offset.
     #[test]
     fn the_snapshot_names_the_blocked_nets_and_the_engines_offset() {
-        let paths = temp_paths("blocked");
+        let (_tmp, paths) = temp_paths("blocked");
         let mut s = State::new(paths.clone());
         let net = "format = 1\n[[job]]\nid = \"a\"\nrun = [\"a.exe\"]\n";
         assert!(s.save("経理/a", net, None, false).is_ok());
@@ -5577,14 +5554,13 @@ run = [\"x.exe\"]
         // A warning about the shared files blocks every net.
         s.warnings.push("共有のフォルダーに書けない".to_owned());
         assert_eq!(s.snapshot().blocked.len(), 2);
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// The snapshot says which shells this PC has and the default one; the cautions name a shell the engine lacks
     /// (one line per net and shell, on every OS), and the shell `koyomi.toml` wrote when it is missing.
     #[test]
     fn the_snapshot_lists_the_shells_and_the_cautions_name_the_missing_ones() {
-        let paths = temp_paths("shells");
+        let (_tmp, paths) = temp_paths("shells");
         let mut s = State::new(paths.clone());
         let here = |name: &str| PathBuf::from(if cfg!(windows) { "C:/x" } else { "/x" }).join(name);
         s.shells = vec![("bash".into(), here("bash")), ("sh".into(), here("sh"))];
@@ -5628,14 +5604,13 @@ script = \"w\"
         let snap = s.snapshot();
         assert_eq!(snap.shell, "sh");
         assert!(!snap.cautions.iter().any(|c| msg::SHELL_DEFAULT_MISSING.is_in(c)));
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// A `run_as` or a `database` that koyomi.toml does not register is a caution of its net (W3754, W3755) on
     /// every OS, and not once it is registered.
     #[test]
     fn the_cautions_name_an_account_or_a_database_that_is_not_registered() {
-        let paths = temp_paths("unregistered");
+        let (_tmp, paths) = temp_paths("unregistered");
         let mut s = State::new(paths.clone());
         let net = "format = 1
 [[job]]
@@ -5675,7 +5650,6 @@ db = \"sqlite://C:\\\\data\\\\a.db\"
             "{:?}",
             snap.cautions
         );
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     const FAR_NET: &str = "format = 1
@@ -5701,7 +5675,7 @@ bucket = \"logs\"
     /// branch of `os_cautions`), and the snapshot lists the names only.
     #[test]
     fn the_cautions_name_a_host_a_bucket_or_a_mailbox_that_is_not_registered() {
-        let paths = temp_paths("far-cautions");
+        let (_tmp, paths) = temp_paths("far-cautions");
         std::fs::create_dir_all(paths.jobnets.join("g")).unwrap();
         std::fs::write(paths.jobnets.join("g").join("a.toml"), FAR_NET).unwrap();
         std::fs::write(
@@ -5732,7 +5706,6 @@ bucket = \"logs\"
         assert!(!snap.cautions.iter().any(|c| msg::OS_HOST_UNKNOWN.is_in(c)), "{:?}", snap.cautions);
         // Names only: the kind of the host, the buckets and mailboxes, never an address or a secret.
         assert_eq!(snap.hosts, [proto::HostName { name: "web1".into(), kind: "ssh".into() }]);
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// Hosts, buckets and mailboxes are written one entry at a time through the same request path: the rest of the
@@ -5740,7 +5713,7 @@ bucket = \"logs\"
     /// a bad `auth` is a coded line, and the snapshot lists names only.
     #[test]
     fn hosts_buckets_and_mailboxes_are_written_one_entry_at_a_time() {
-        let paths = temp_paths("far-registry");
+        let (_tmp, paths) = temp_paths("far-registry");
         std::fs::create_dir_all(paths.jobnets.join("g")).unwrap();
         std::fs::write(paths.jobnets.join("g").join("a.toml"), FAR_NET).unwrap();
         let mut s = State::new(paths.clone());
@@ -5830,14 +5803,13 @@ bucket = \"logs\"
         }
         let r = body(&s);
         assert!(r.hosts.is_empty() && r.buckets.is_empty() && r.mailboxes.is_empty());
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// The mail watcher follows the `[[mailbox]]` entries: a put starts a watch with the entry's address, a changed
     /// address replaces it, a forced removal ends it, and an outside edit of koyomi.toml reaches it by a rescan.
     #[test]
     fn the_mail_watcher_follows_the_mailbox_entries() {
-        let paths = temp_paths("far-watch");
+        let (_tmp, paths) = temp_paths("far-watch");
         std::fs::create_dir_all(paths.jobnets.join("g")).unwrap();
         std::fs::write(
             paths.jobnets.join("g").join("m.toml"),
@@ -5886,14 +5858,13 @@ password = \"secret:m\"
         .unwrap();
         s.rescan();
         assert_eq!(s.mails.watched(), [("g/m".to_owned(), "imaps://c@three.example".to_owned())]);
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// W1: what a window of another PC does is written down under the caller's name, and what the
     /// door lets through is let through `Over`.
     #[test]
     fn a_door_request_is_recorded_under_the_caller_and_the_door_set_comes_in() {
-        let paths = temp_paths("door-by");
+        let (_tmp, paths) = temp_paths("door-by");
         let mut s = State::new(paths.clone());
         let over = |by: &str, request: Request| Request::Over { by: by.to_owned(), request: Box::new(request) };
         assert!(s.answer(&over("ito", Request::Pause)).is_ok());
@@ -5910,7 +5881,6 @@ password = \"secret:m\"
         let put = Request::CalendarPut { name: "会社".into(), text: "format = 1\n".into(), base_sha256: None };
         assert!(s.answer(&over("root", put)).is_ok());
         assert!(s.runner.ops(today, today).unwrap().join("\n").contains("calendar-save"));
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// The users are listed, changed and removed through the door; a stale base and an admin taking
@@ -5918,7 +5888,7 @@ password = \"secret:m\"
     #[test]
     fn the_users_are_changed_through_the_door() {
         use koyomi_core::users::{Listing, Token};
-        let paths = temp_paths("door-users");
+        let (_tmp, paths) = temp_paths("door-users");
         std::fs::create_dir_all(&paths.app).unwrap();
         let file = "# settings
 [http]
@@ -5985,7 +5955,6 @@ port = 8700
 ",
         );
         assert!(ops.contains("user-set") && ops.contains("user-remove"), "{ops}");
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// koyomi.toml of a test: two users by hash, no credential store needed.
@@ -6035,7 +6004,7 @@ port = 8700
 
     #[test]
     fn a_typed_database_password_goes_to_the_store_and_koyomi_toml_names_only_the_secret() {
-        let paths = temp_paths("door-db-password");
+        let (_tmp, paths) = temp_paths("door-db-password");
         let mut s = State::new(paths.clone());
         let store = Arc::new(MemStore::default());
         s.secrets = store.clone();
@@ -6065,7 +6034,7 @@ port = 8700
     /// under the table's prefix, koyomi.toml names only the secret, and a stale base or a refused field changes nothing.
     #[test]
     fn a_typed_password_of_an_account_host_bucket_or_mailbox_goes_to_the_store_through_the_door() {
-        let paths = temp_paths("door-typed-passwords");
+        let (_tmp, paths) = temp_paths("door-typed-passwords");
         let mut s = State::new(paths.clone());
         let store = Arc::new(MemStore::default());
         s.secrets = store.clone();
@@ -6139,7 +6108,7 @@ port = 8700
     /// a removal that a net still names is refused without `force`, and the snapshot lists names only.
     #[test]
     fn accounts_and_databases_are_written_one_entry_at_a_time() {
-        let paths = temp_paths("door-registry");
+        let (_tmp, paths) = temp_paths("door-registry");
         std::fs::create_dir_all(paths.jobnets.join("g")).unwrap();
         std::fs::write(
             paths.jobnets.join("g").join("a.toml"),
@@ -6236,14 +6205,13 @@ port = 8700
         assert!(!s.registry(&get).unwrap().contains("pw"));
         let text = std::fs::read_to_string(&paths.config).unwrap();
         assert!(text.contains("# keep me") && text.contains("concurrency = 2"), "{text}");
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// koyomi.toml is read with its hash (a missing one as the empty text), written back only against that
     /// hash, and the old text is kept under `versions/_settings/`.
     #[test]
     fn koyomi_toml_is_read_and_written_through_the_door() {
-        let paths = temp_paths("door-config");
+        let (_tmp, paths) = temp_paths("door-config");
         std::fs::create_dir_all(&paths.app).unwrap();
         let mut s = State::new(paths.clone());
         let body = proto::ConfigBody::parse(&s.answer(&Request::ConfigText).unwrap()).unwrap();
@@ -6274,13 +6242,12 @@ port = 8700
         let e = s.answer(&config_put_over("", "[http\nport =", &base)).unwrap_err();
         assert_eq!(e, koyomi_core::config::Config::parse("[http\nport =").unwrap_err());
         assert_eq!(std::fs::read_to_string(&paths.config).unwrap(), second);
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// For a caller signed in to the HTTP door (`by` non-empty) what would cut the connection making the change is refused; the same change from this PC goes through.
     #[test]
     fn a_change_that_cuts_the_https_connection_is_refused_over_https_only() {
-        let paths = temp_paths("door-config-cut");
+        let (_tmp, paths) = temp_paths("door-config-cut");
         std::fs::create_dir_all(&paths.app).unwrap();
         let file = config_file(8700, "admin");
         std::fs::write(&paths.config, &file).unwrap();
@@ -6312,7 +6279,6 @@ port = 8700
         let base = config_base(&mut s);
         s.answer(&config_put_over("", &moved, &base)).unwrap();
         assert_eq!(std::fs::read_to_string(&paths.config).unwrap(), moved);
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// A bundle whose `[settings]` is `config`.
@@ -6327,7 +6293,7 @@ port = 8700
     /// connection or name a secret that holds no token, and nothing is written; from this PC it goes through.
     #[test]
     fn an_import_of_koyomi_toml_is_guarded_like_a_config_put() {
-        let paths = temp_paths("import-config");
+        let (_tmp, paths) = temp_paths("import-config");
         std::fs::create_dir_all(&paths.app).unwrap();
         let file = config_file(8700, "admin");
         std::fs::write(&paths.config, &file).unwrap();
@@ -6355,13 +6321,12 @@ token = \"secret:zed\"
         let r = s.import_with(&moved, false, Some("overwrite"), "", |_| true).unwrap();
         assert!(proto::Plan::parse(&r).unwrap().applied, "{r}");
         assert!(std::fs::read_to_string(&paths.config).unwrap().contains("8701"));
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// A `secret:` token that cannot be read, or reads empty, is refused; one that reads is let through.
     #[test]
     fn a_secret_token_that_does_not_read_is_refused() {
-        let paths = temp_paths("door-config-secret");
+        let (_tmp, paths) = temp_paths("door-config-secret");
         std::fs::create_dir_all(&paths.app).unwrap();
         let s = State::new(paths.clone());
         let base = koyomi_core::users::sha256("");
@@ -6379,7 +6344,6 @@ token = \"secret:zed\"
         let tail =
             "[http]\nport = 8700\ntailnet = 8701\n\n[[http.user]]\nname = \"ann\"\nrole = \"run\"\ntailscale = \"ann@example.com\"\n";
         s.config_put_with(tail, &koyomi_core::users::sha256(user), "", |_| false).unwrap();
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// A user is added and given a new token through the door: the token is in the reply and the file
@@ -6387,7 +6351,7 @@ token = \"secret:zed\"
     #[test]
     fn a_user_is_added_and_given_a_new_token_through_the_door() {
         use koyomi_core::users::{Listing, Token};
-        let paths = temp_paths("door-users-add");
+        let (_tmp, paths) = temp_paths("door-users-add");
         std::fs::create_dir_all(&paths.app).unwrap();
         let mut s = State::new(paths.clone());
         let over = |by: &str, request: Request| Request::Over { by: by.to_owned(), request: Box::new(request) };
@@ -6442,13 +6406,12 @@ token = \"secret:zed\"
         for t in [&token1, &token2, &token3] {
             assert!(!ops.contains(t.as_str()));
         }
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// W1: a restore, a copy and a replace leave the net they write unconfirmed, never confirmed.
     #[test]
     fn restore_copy_and_replace_leave_the_net_unconfirmed() {
-        let paths = temp_paths("unconfirmed");
+        let (_tmp, paths) = temp_paths("unconfirmed");
         let mut s = State::new(paths.clone());
         let one = "format = 1\n[[job]]\nid = \"a\"\nrun = [\"one.exe\"]\n";
         let two = "format = 1\n[[job]]\nid = \"a\"\nrun = [\"two.exe\"]\n";
@@ -6468,13 +6431,12 @@ token = \"secret:zed\"
         assert!(s.replace(if other == two { "two.exe" } else { "one.exe" }, "three.exe", true).is_ok());
         assert_eq!(standing_of(&s, "経理/a"), Some(Standing::Unconfirmed));
         assert_eq!(standing_of(&s, "経理/b"), Some(Standing::Unconfirmed));
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// F1: `next.toml` edited by hand after the window read it, with no rescan since, is seen by `stage`.
     #[test]
     fn a_stage_sees_a_hand_edit_of_next_toml_made_since_the_last_scan() {
-        let paths = temp_paths("stage-fresh");
+        let (_tmp, paths) = temp_paths("stage-fresh");
         let mut s = State::new(paths.clone());
         let net = |run: &str| format!("format = 1\n[[job]]\nid = \"a\"\nrun = [\"{run}\"]\n");
         assert!(s.save("経理/a", &net("a.exe"), None, false).is_ok());
@@ -6496,13 +6458,12 @@ token = \"secret:zed\"
         assert!(s.stage_expecting("経理/a", &net("a5.exe"), day("2026-12-03"), today, Some(&seen(Some(first)))).is_err());
         assert!(s.stage_expecting("経理/a", &net("a5.exe"), day("2026-12-03"), today, None).is_err());
         assert_eq!(std::fs::read(&paths.next).unwrap(), broken);
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// F2: an approval is checked against the file as it is, not as the last scan saw it.
     #[test]
     fn an_approval_is_refused_when_the_file_changed_since_the_hash_was_read() {
-        let paths = temp_paths("approve-fresh");
+        let (_tmp, paths) = temp_paths("approve-fresh");
         let mut s = State::new(paths.clone());
         let net = |run: &str| format!("format = 1\n[[job]]\nid = \"a\"\nrun = [\"{run}\"]\n");
         s.propose("経理/a", &net("a.exe"), None).unwrap();
@@ -6514,13 +6475,12 @@ token = \"secret:zed\"
         assert!(msg::APPROVE_CHANGED.is_in(&err), "{err}");
         assert_eq!(s.store.to_toml(), before);
         assert_eq!(standing_of(&s, "経理/a"), Some(Standing::Unconfirmed));
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// F3: a case-only rename works; on a case-sensitive file system it never replaces another file.
     #[test]
     fn a_case_only_calendar_rename_works_and_never_replaces_another_file() {
-        let paths = temp_paths("cal-case");
+        let (_tmp, paths) = temp_paths("cal-case");
         let mut s = State::new(paths.clone());
         let one = "format = 1\nholidays = \"none\"\n";
         assert!(s.calendar_put("Office", one, None).is_ok());
@@ -6528,13 +6488,12 @@ token = \"secret:zed\"
         let names: Vec<String> =
             std::fs::read_dir(&paths.calendars).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         assert!(names.iter().any(|n| n == "office.toml") && !names.iter().any(|n| n == "Office.toml"), "{names:?}");
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     #[cfg(unix)]
     #[test]
     fn a_calendar_rename_does_not_replace_a_file_that_differs_only_in_case() {
-        let paths = temp_paths("cal-case-unix");
+        let (_tmp, paths) = temp_paths("cal-case-unix");
         let mut s = State::new(paths.clone());
         let one = "format = 1\nholidays = \"none\"\n";
         let two = "format = 1\nholidays = \"japan\"\n";
@@ -6544,25 +6503,23 @@ token = \"secret:zed\"
         assert!(koyomi_core::msg::CALENDAR_EXISTS.is_in(&err), "{err}");
         assert_eq!(std::fs::read_to_string(paths.calendars.join("Office.toml")).unwrap(), one);
         assert_eq!(std::fs::read_to_string(paths.calendars.join("office.toml")).unwrap(), two);
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// F4: a calendar that cannot be read is not taken for a missing one.
     #[test]
     fn a_calendar_that_cannot_be_read_is_not_written_over() {
-        let paths = temp_paths("cal-unreadable");
+        let (_tmp, paths) = temp_paths("cal-unreadable");
         let mut s = State::new(paths.clone());
         std::fs::create_dir_all(paths.calendars.join("x.toml")).unwrap();
         let err = s.calendar_put("x", "format = 1\n", None).unwrap_err();
         assert!(koyomi_core::msg::FILE_READ_FAILED.is_in(&err) && err.contains("x.toml"), "{err}");
         assert!(paths.calendars.join("x.toml").is_dir());
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// F5: the name check is the calendar module's.
     #[test]
     fn a_calendar_name_is_checked_by_the_calendar_modules_rule() {
-        let paths = temp_paths("cal-names");
+        let (_tmp, paths) = temp_paths("cal-names");
         let mut s = State::new(paths.clone());
         let one = "format = 1\nholidays = \"none\"\n";
         assert!(s.calendar_put("工場", one, None).is_ok());
@@ -6574,13 +6531,12 @@ token = \"secret:zed\"
             assert!(s.calendar_delete(bad, "x").is_err(), "delete {bad:?}");
         }
         assert!(paths.calendars.join("工場.toml").exists());
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// F6: a restore to what is approved says so.
     #[test]
     fn a_restore_to_the_approved_text_says_it_is_confirmed() {
-        let paths = temp_paths("restore-reply");
+        let (_tmp, paths) = temp_paths("restore-reply");
         let mut s = State::new(paths.clone());
         let one = "format = 1\n[[job]]\nid = \"a\"\nrun = [\"one.exe\"]\n";
         let two = "format = 1\n[[job]]\nid = \"a\"\nrun = [\"two.exe\"]\n";
@@ -6591,14 +6547,13 @@ token = \"secret:zed\"
         let reply = s.restore("経理/a", &version).unwrap();
         assert_eq!(reply, msg::note(msg::N_RESTORED_SAME, &[&version, "経理/a"]));
         assert_eq!(standing_of(&s, "経理/a"), Some(Standing::Confirmed));
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     /// F7: an approval that comes over the door is checked as one from the window is, and is written
     /// down under the caller's name.
     #[test]
     fn an_approval_over_the_door_is_checked_and_recorded_under_the_caller() {
-        let paths = temp_paths("door-approve");
+        let (_tmp, paths) = temp_paths("door-approve");
         let mut s = State::new(paths.clone());
         let net = "format = 1\n[[job]]\nid = \"a\"\nrun = [\"a.exe\"]\n";
         s.propose("経理/a", net, None).unwrap();
@@ -6617,7 +6572,6 @@ token = \"secret:zed\"
         assert_eq!(standing_of(&s, "経理/a"), Some(Standing::Confirmed));
         let ops = s.runner.ops(today, today).unwrap().join("\n");
         assert!(ops.contains("approve") && ops.contains("alice"), "{ops}");
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     const ADDR_PW: &str = "not-the-password";
@@ -6668,13 +6622,13 @@ token = \"secret:zed\"
         Request::MoveAddressPasswords { dry_run, base_sha256: base.map(str::to_owned) }
     }
 
-    fn move_state(tag: &str, text: &str) -> (State, Paths, Arc<MoveStore>) {
-        let paths = temp_paths(tag);
+    fn move_state(tag: &str, text: &str) -> (crate::testtmp::Tmp, State, Paths, Arc<MoveStore>) {
+        let (tmp, paths) = temp_paths(tag);
         std::fs::write(&paths.config, text).unwrap();
         let mut s = State::new(paths.clone());
         let store = Arc::new(MoveStore::default());
         s.secrets = store.clone();
-        (s, paths, store)
+        (tmp, s, paths, store)
     }
 
     fn move_ops(s: &State) -> String {
@@ -6692,7 +6646,7 @@ token = \"secret:zed\"
     #[test]
     fn a_file_with_address_passwords_says_so_and_names_the_repair() {
         let file = address_password_file();
-        let (s, paths, _) = move_state("move-pw-hint", &file);
+        let (_tmp, s, paths, _) = move_state("move-pw-hint", &file);
         let bad = s.bad_config.clone().expect("the file does not read");
         assert!(bad.contains(&msg::CONFIG_ADDR_PASSWORDS.code()), "{bad}");
         assert!(bad.contains("[[host]] web1") && bad.contains("[[mailbox]] box") && !bad.contains(ADDR_PW), "{bad}");
@@ -6701,13 +6655,12 @@ token = \"secret:zed\"
         // A file that does not read for another reason has no such line.
         std::fs::write(&paths.config, "concurrency = \"x\"\n").unwrap();
         assert!(!s.registry(&|_| Ok(None)).unwrap_err().contains(&msg::CONFIG_ADDR_PASSWORDS.code()));
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     #[test]
     fn a_dry_run_plans_and_touches_nothing() {
         let file = address_password_file();
-        let (mut s, paths, store) = move_state("move-pw-dry", &file);
+        let (_tmp, mut s, paths, store) = move_state("move-pw-dry", &file);
         let reply = s.answer(&move_request(true, None)).unwrap();
         let body = proto::MoveBody::parse(&reply).unwrap();
         assert!(body.can && !body.done, "{reply}");
@@ -6720,13 +6673,12 @@ token = \"secret:zed\"
         let e = s.answer(&move_request(false, Some("stale"))).unwrap_err();
         assert!(msg::CONFIG_CHANGED.is_in(&e));
         assert_eq!(store.writes(), 0);
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     #[test]
     fn the_move_stores_the_passwords_and_makes_the_file_read() {
         let file = address_password_file();
-        let (mut s, paths, store) = move_state("move-pw-run", &file);
+        let (_tmp, mut s, paths, store) = move_state("move-pw-run", &file);
         let plan = proto::MoveBody::parse(&s.answer(&move_request(true, None)).unwrap()).unwrap();
         let reply = s.answer(&move_request(false, Some(&plan.sha256))).unwrap();
         let body = proto::MoveBody::parse(&reply).unwrap();
@@ -6757,52 +6709,47 @@ token = \"secret:zed\"
         assert_eq!(store.writes(), before);
         assert_eq!(std::fs::read_to_string(&paths.config).unwrap(), text);
         assert_eq!(move_ops(&s).matches("move-address-passwords").count(), 1);
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     #[test]
     fn nothing_is_written_when_a_row_cannot_be_moved_or_the_store_cannot_be_read() {
         let stuck = format!("{}[[host]]\nname = \"z\"\non = \"ssh://u:@h\"\n", address_password_file());
-        let (mut s, paths, store) = move_state("move-pw-stuck", &stuck);
+        let (_tmp, mut s, paths, store) = move_state("move-pw-stuck", &stuck);
         let body = proto::MoveBody::parse(&s.answer(&move_request(false, None)).unwrap()).unwrap();
         assert!(!body.can && !body.done);
         assert_eq!(store.writes(), 0);
         assert_eq!(std::fs::read_to_string(&paths.config).unwrap(), stuck);
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
 
         let file = address_password_file();
-        let (mut s, paths, _) = move_state("move-pw-noread", &file);
+        let (_tmp, mut s, paths, _) = move_state("move-pw-noread", &file);
         let down = Arc::new(MoveStore { fail_get: true, ..MoveStore::default() });
         s.secrets = down.clone();
         let body = proto::MoveBody::parse(&s.answer(&move_request(false, None)).unwrap()).unwrap();
         assert!(!body.can && !body.done);
         assert_eq!(down.writes(), 0);
         assert_eq!(std::fs::read_to_string(&paths.config).unwrap(), file);
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
 
         // The result would still not read for another reason; an array holding a non-table.
         for text in [
             format!("{file}[[host]]\nname = \"bad name?\"\non = \"ssh://\"\n"),
             format!("host = [{{ name = \"a\", on = \"ssh://u:{ADDR_PW}@h\" }}, 7]\n"),
         ] {
-            let (mut s, paths, store) = move_state("move-pw-other", &text);
+            let (_tmp, mut s, paths, store) = move_state("move-pw-other", &text);
             let body = proto::MoveBody::parse(&s.answer(&move_request(false, None)).unwrap()).unwrap();
             assert!(!body.can && !body.done, "{text}");
             assert_eq!(store.writes(), 0);
             assert_eq!(std::fs::read_to_string(&paths.config).unwrap(), text);
-            let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
         }
-        let (mut s, paths, store) = move_state("move-pw-notoml", "this is = not [ toml");
+        let (_tmp, mut s, _, store) = move_state("move-pw-notoml", "this is = not [ toml");
         let e = s.answer(&move_request(false, None)).unwrap_err();
         assert!(msg::MOVE_PW_NOT_TOML.is_in(&e), "{e}");
         assert_eq!(store.writes(), 0);
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     #[test]
     fn a_failed_write_takes_the_stored_passwords_back() {
         let file = address_password_file();
-        let (mut s, paths, store) = move_state("move-pw-writefail", &file);
+        let (_tmp, mut s, paths, store) = move_state("move-pw-writefail", &file);
         // The history folder cannot be made: `_settings` is a file.
         let versions = paths.state.join("versions");
         std::fs::create_dir_all(&versions).unwrap();
@@ -6812,13 +6759,12 @@ token = \"secret:zed\"
         assert!(store.items.lock().unwrap().is_empty());
         assert_eq!(std::fs::read_to_string(&paths.config).unwrap(), file);
         assert!(!move_ops(&s).contains("move-address-passwords"));
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     #[test]
     fn a_reload_that_fails_after_the_write_says_the_file_was_written() {
         let file = address_password_file();
-        let (mut s, paths, store) = move_state("move-pw-reloadfail", &file);
+        let (_tmp, mut s, paths, store) = move_state("move-pw-reloadfail", &file);
         let reply = s
             .move_address_passwords_with(false, None, "", |s| s.bad_config = Some(format!("injected {ADDR_PW}")))
             .expect("the file was written, so the answer is not a refusal");
@@ -6833,29 +6779,26 @@ token = \"secret:zed\"
         let text = std::fs::read_to_string(&paths.config).unwrap();
         assert!(!text.contains(ADDR_PW) && text.contains("secret:koyomi-host-web1"), "{text}");
         assert_eq!(move_ops(&s).matches("move-address-passwords").count(), 1);
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     #[test]
     fn a_config_put_keeps_a_masked_copy_and_a_not_toml_file_is_not_kept() {
         let file = address_password_file();
-        let (mut s, paths, _) = move_state("move-pw-put", &file);
+        let (_tmp, mut s, paths, _) = move_state("move-pw-put", &file);
         let base = koyomi_core::users::sha256(&file);
         let reply = s.dispatch(&Request::ConfigPut { text: "concurrency = 3\n".into(), base_sha256: base }, "").unwrap();
         assert!(!reply.contains(&msg::note(msg::N_HISTORY_SKIPPED, &[])), "{reply}");
         let copies = settings_copies(&paths);
         assert_eq!(copies.len(), 1);
         assert!(copies[0].contains("***") && !copies[0].contains(ADDR_PW), "{}", copies[0]);
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
 
         let broken = format!("this is = not [ toml\npassword = \"{ADDR_PW}\"\n");
-        let (mut s, paths, _) = move_state("move-pw-put-broken", &broken);
+        let (_tmp, mut s, paths, _) = move_state("move-pw-put-broken", &broken);
         let base = koyomi_core::users::sha256(&broken);
         let reply = s.dispatch(&Request::ConfigPut { text: "concurrency = 3\n".into(), base_sha256: base }, "").unwrap();
         assert!(reply.contains(&msg::note(msg::N_HISTORY_SKIPPED, &[])), "{reply}");
         assert!(settings_copies(&paths).is_empty());
         assert_eq!(std::fs::read_to_string(&paths.config).unwrap(), "concurrency = 3\n");
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     #[test]
@@ -6863,7 +6806,7 @@ token = \"secret:zed\"
         let file = format!(
             "[[host]]\nname = \"web1\"\non = \"ssh://u:{ADDR_PW}@h\" # was ssh://u:{ADDR_PW}@h\nhost_key = \"SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU\"\n"
         );
-        let (mut s, paths, _) = move_state("move-pw-comment", &file);
+        let (_tmp, mut s, paths, _) = move_state("move-pw-comment", &file);
         let plan = s.answer(&move_request(true, None)).unwrap();
         let body = proto::MoveBody::parse(&plan).unwrap();
         assert!(body.can && body.lines.iter().any(|l| *l == msg::note(msg::N_MOVE_COMMENT, &["[[host]] web1"])), "{plan}");
@@ -6873,7 +6816,6 @@ token = \"secret:zed\"
         assert!(done.done && done.lines.iter().any(|l| *l == msg::note(msg::N_HISTORY_SKIPPED, &[])), "{reply}");
         assert!(!reply.contains(ADDR_PW), "{reply}");
         assert!(settings_copies(&paths).is_empty());
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     #[test]
@@ -6881,7 +6823,7 @@ token = \"secret:zed\"
         let file = format!(
             "[[host]]\nname = \"{ADDR_PW}\"\non = \"ssh://u:{ADDR_PW}@h\"\nhost_key = \"SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU\"\n"
         );
-        let (mut s, paths, store) = move_state("move-pw-name", &file);
+        let (_tmp, mut s, _, store) = move_state("move-pw-name", &file);
         let bad = s.bad_config.clone().expect("the file does not read");
         // The hint line names the row by its number: the name holds the password.
         let hint = bad.lines().find(|l| msg::CONFIG_ADDR_PASSWORDS.is_in(l)).expect("the hint line");
@@ -6893,13 +6835,12 @@ token = \"secret:zed\"
         assert!(!reply.contains(ADDR_PW), "{reply}");
         assert!(store.items.lock().unwrap().contains_key("koyomi-host-row1"));
         assert!(!move_ops(&s).contains(ADDR_PW), "{}", move_ops(&s));
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     #[test]
     fn an_import_that_replaces_a_file_with_an_address_password_keeps_one_masked_copy() {
         let file = address_password_file();
-        let (mut s, paths, _) = move_state("move-pw-import-good", &file);
+        let (_tmp, mut s, paths, _) = move_state("move-pw-import-good", &file);
         let incoming = settings_bundle("concurrency = 5\n");
         let r = s.import_with(&incoming, false, Some("overwrite"), "", |_| true).unwrap();
         assert!(proto::Plan::parse(&r).unwrap().applied, "{r}");
@@ -6908,7 +6849,6 @@ token = \"secret:zed\"
         let copies = settings_copies(&paths);
         assert_eq!(copies.len(), 1, "{copies:?}");
         assert!(copies[0].contains("***") && !copies[0].contains(ADDR_PW) && !copies[0].contains("p%40ss"), "{}", copies[0]);
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     #[test]
@@ -6916,21 +6856,19 @@ token = \"secret:zed\"
         let file = address_password_file();
         // The current file holds it in a comment: no masked copy is safe.
         let commented = format!("{file}# was ssh://u:{ADDR_PW}@h\n");
-        let (mut s, paths, _) = move_state("move-pw-import-comment", &commented);
+        let (_tmp, mut s, _, _) = move_state("move-pw-import-comment", &commented);
         let incoming = settings_bundle("concurrency = 5\n");
         let r = s.import_with(&incoming, true, Some("overwrite"), "", |_| true).unwrap();
         assert!(r.contains(&msg::note(msg::N_DIFF_HIDDEN, &[])), "{r}");
         assert!(!r.contains(ADDR_PW) && !r.contains("p%40ss"), "{r}");
         // The incoming settings hold it in a name: that side is hidden too.
-        let (mut s, paths2, _) = move_state("move-pw-import-name", &file);
+        let (_tmp, mut s, _, _) = move_state("move-pw-import-name", &file);
         let incoming = settings_bundle(&format!(
             "[[host]]\nname = \"{ADDR_PW}\"\non = \"ssh://u:{ADDR_PW}@h\"\nhost_key = \"SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU\"\n"
         ));
         let r = s.import_with(&incoming, true, Some("overwrite"), "", |_| true).unwrap();
         assert!(r.contains(&msg::note(msg::N_DIFF_HIDDEN, &[])), "{r}");
         assert!(!r.contains(ADDR_PW), "{r}");
-        let _ = std::fs::remove_dir_all(paths2.app.parent().unwrap());
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     #[test]
@@ -6938,7 +6876,7 @@ token = \"secret:zed\"
         let file = format!(
             "[[host]]\nname = \"web1\"\non = \"ssh://u:{ADDR_PW}@h\"\nhost_key = \"SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU\"\n"
         );
-        let (mut s, paths, _) = move_state("move-pw-import-mark", &file);
+        let (_tmp, mut s, _, _) = move_state("move-pw-import-mark", &file);
         let incoming = settings_bundle(
             "concurrency = 5\n[[host]]\nname = \"web1\"\non = \"ssh://u:***@h\"\nhost_key = \"SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU\"\n",
         );
@@ -6946,13 +6884,12 @@ token = \"secret:zed\"
         assert!(!r.contains(&msg::note(msg::N_DIFF_HIDDEN, &[])), "{r}");
         assert!(r.contains("concurrency") && r.contains("***"), "{r}");
         assert!(!r.contains(ADDR_PW), "{r}");
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 
     #[test]
     fn an_import_of_settings_with_address_passwords_leaves_none_in_the_reply() {
         let file = address_password_file();
-        let (mut s, paths, _) = move_state("move-pw-import", &file);
+        let (_tmp, mut s, paths, _) = move_state("move-pw-import", &file);
         let incoming = settings_bundle(&format!("concurrency = 5\n[[host]]\nname = \"web2\"\non = \"ssh://u:{ADDR_PW}9@h\"\n"));
         for dry in [true, false] {
             let r = s.import_with(&incoming, dry, Some("overwrite"), "", |_| true);
@@ -6962,6 +6899,5 @@ token = \"secret:zed\"
             assert!(!text.contains(ADDR_PW) && !text.contains("p%40ss"), "dry={dry}: {text}");
         }
         assert!(settings_copies(&paths).iter().all(|c| !c.contains(ADDR_PW)));
-        let _ = std::fs::remove_dir_all(paths.app.parent().unwrap());
     }
 }

@@ -126,6 +126,7 @@ winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11
 egui = "0.36"
 
 [dev-dependencies]
+tempfile = "3"
 # TESTING.md -> the lanes' check tables (examples/make-testcheck.rs).
 ito-testcheck = { git = "https://github.com/uchmk/ito", rev = "41228a433b1e3e313ddc9f61ca1e253312e2d744" }
 # A fake S3 on 127.0.0.1 for the tests of `koyomi cloud run` (cloud.rs).

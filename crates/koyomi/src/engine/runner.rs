@@ -2059,11 +2059,8 @@ mod tests {
         }
     }
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("koyomi-runner-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    fn scratch(name: &str) -> crate::testtmp::Tmp {
+        crate::testtmp::tmp(&format!("runner-{name}"))
     }
 
     /// A command that takes about `secs` seconds.
@@ -2181,7 +2178,6 @@ mod tests {
         let mut r2 = Runner::new(&dir, Config::default());
         assert_eq!(r2.today().len(), 1);
         assert!(r2.start(&d, ito_common::now::now_local().date_naive(), How::Manual, None).is_ok());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(windows)]
@@ -2197,7 +2193,6 @@ mod tests {
         let id = r.start(&d, ito_common::now::now_local().date_naive(), How::Manual, None).unwrap();
         assert_eq!(wait_over(&mut r, &id).state, State::Ok);
         assert_eq!(r.log_tail(&id, "a").unwrap().trim(), "日本");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2237,7 +2232,6 @@ mod tests {
         let run = wait_over(&mut r, &rerun);
         assert_eq!((run.state, run.job("a").unwrap().reason.as_str()), (State::Ok, koyomi_core::run::carried_word().as_str()));
         assert!(!r.log_path(&rerun, "a").exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2283,7 +2277,6 @@ mod tests {
         assert!(msg::RERUN_NEXT_NEEDS_JOB.is_in(&r.rerun(&first, None, Some(State::Skipped)).unwrap_err()));
         assert_eq!(r.rerun(&first, Some("x"), None).unwrap_err(), koyomi_core::msg::line(koyomi_core::msg::RUN_JOB_NONE, &["x"]));
         assert!(msg::RUN_NOT_FOUND.is_in(&r.rerun("20200101-000000-00", None, None).unwrap_err()));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2336,7 +2329,6 @@ id = \"side\"
         let run = wait_over(&mut r, &id);
         assert_eq!(run.state, State::Ok);
         assert_eq!(r.log_tail(&id, "c").unwrap().trim(), "three");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2374,7 +2366,6 @@ id = \"side\"
         r.flush();
         let back = Runner::new(&dir, Config::default());
         assert_eq!(back.run(&id).unwrap().job("b").unwrap().reason, koyomi_core::run::skipped_word());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2396,7 +2387,6 @@ id = \"side\"
             r.start_manual(&d, ito_common::now::now_local().date_naive(), Some("x"), &BTreeMap::new()).unwrap_err(),
             koyomi_core::msg::line(koyomi_core::msg::RUN_JOB_NONE, &["x"])
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2412,7 +2402,6 @@ id = \"side\"
         assert_eq!(run.job("a").unwrap().exit, Some(3));
         assert_eq!(run.job("b").unwrap().state, State::NotRun);
         assert!(!r.log_path(&id, "b").exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2424,7 +2413,6 @@ id = \"side\"
         let run = wait_over(&mut r, &id);
         assert_eq!(run.state, State::Error);
         assert!(msg::EXE_START_FAILED.is_in(&run.job("a").unwrap().reason), "{}", run.job("a").unwrap().reason);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A job whose shell this PC lacks: Failed with the coded reason, the log holds the coded line, no process was
@@ -2460,7 +2448,6 @@ retry = { count = 2, wait = \"1s\" }
             ),
             "the script did not run: {log}"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn entry_config(account_user: &str, db: &str, password: Option<&str>) -> Config {
@@ -2658,7 +2645,6 @@ retry = { count = 2, wait = \"1s\" }
         assert_eq!((j.state, j.exit, j.retried), (State::Error, None, 0));
         assert!(msg::RUN_BUCKET_UNKNOWN.is_in(&j.reason) && j.reason.contains("ghost"), "{}", j.reason);
         assert_eq!(j.bucket.as_deref(), Some("ghost"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A rerun of a run that failed for an unregistered name looks the name up again, in the settings as they are.
@@ -2683,7 +2669,6 @@ database = \"main\"
         let third = r.rerun(&first, None, None).unwrap();
         let run = wait_over(&mut r, &third);
         assert!(msg::RUN_DATABASE_UNKNOWN.is_in(&run.job("q").unwrap().reason), "{}", run.job("q").unwrap().reason);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A job naming an account or a database that is not registered fails at its start with the coded reason, with
@@ -2723,7 +2708,6 @@ database = \"ghost\"
         assert_eq!((j.state, j.exit), (State::Error, None));
         assert!(msg::RUN_DATABASE_UNKNOWN.is_in(&j.reason), "{}", j.reason);
         assert_eq!(j.database.as_deref(), Some("ghost"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A chore koyomi wrote as PowerShell runs the PowerShell path found, whatever the default shell is; an own chore
@@ -2762,7 +2746,6 @@ after = [\"c\"]
         // Own: the command is koyomi itself.
         let (argv, missing) = r.program("net", &mail);
         assert_eq!((argv[0].as_str(), missing), ("C:/koyomi.exe", None));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A real Git Bash process (Windows with Git for Windows; it returns early, passing, when Git Bash is not found):
@@ -2803,7 +2786,6 @@ after = [\"c\"]
         let run = wait_over(&mut r, &id);
         assert_eq!(run.state, State::Ok);
         assert_eq!(r.busy(), 0);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2853,7 +2835,6 @@ id = \"a\"
         assert_eq!(r.run(&low).unwrap().running(), 0);
         wait_over(&mut r, &high);
         wait_over(&mut r, &low);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// An `ssh` or `winrm` job is asked to stop and given time to pass the ask on; anything
@@ -2922,7 +2903,6 @@ id = \"a\"
         assert!(r.take_over().is_empty());
         assert_eq!(run.job("b").unwrap().state, State::NotRun);
         assert!(msg::RUN_OVER.is_in(&r.kill(&id, None).unwrap_err()));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2959,7 +2939,6 @@ id = \"a\"
         assert_eq!(r.busy(), 0, "no process is left");
         assert!(asked.elapsed() < Duration::from_secs(5));
         assert_eq!(r.run(&id).unwrap().job("a").unwrap().state, State::Killed);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2985,7 +2964,6 @@ id = \"a\"
         let id = r.start(&def("quick", &text), ito_common::now::now_local().date_naive(), How::Manual, None).unwrap();
         let run = wait_over(&mut r, &id);
         assert_eq!(run.state, State::Ok);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A command that fails until `flag` exists, and makes it on the way.
@@ -3033,7 +3011,6 @@ id = \"a\"
         assert_eq!(a.reason, "終了コード 3、やり直し 2 回");
         let log = r.log_tail(&id, "a").unwrap();
         assert!(log.contains("(1/2)") && log.contains("(2/2)"), "{log}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3053,7 +3030,6 @@ id = \"a\"
         assert_eq!((a.state, a.exit, a.retried, a.reason.as_str()), (State::Warn, Some(3), 0, "終了コード 3（警告）"));
         assert_eq!(run.job("b").unwrap().state, State::Ok);
         assert!(!r.log_tail(&id, "a").unwrap().contains("やり直し"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3111,7 +3087,6 @@ judge = {{ ok_file = '{ok_file}.none' }}
             fail_cmd()
         );
         assert_eq!(run_of(&mut r, &text).state, State::Error);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3133,7 +3108,6 @@ judge = {{ ok_file = '{ok_file}.none' }}
         assert!(!log.contains("CLIXML") && !log.contains("<Objs"), "{log}");
         let out: Vec<&str> = log.lines().filter(|l| !l.starts_with("! ")).collect();
         assert_eq!(out, ["hi \"there\""], "{log}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3155,7 +3129,6 @@ judge = {{ ok_file = '{ok_file}.none' }}
         assert!(!log.contains("CLIXML") && !log.contains("<Objs") && !log.contains("_x000D_"), "{log}");
         assert!(log.lines().any(|l| l == "! 警告: careful"), "{log}");
         assert!(log.lines().any(|l| l.starts_with("! Get-Item")), "{log}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A `delete`, an `empty` and a `copy` run `koyomi file run`, with no shell (the shell is not even needed). Not run
@@ -3195,7 +3168,6 @@ after = [\"e\"]
             let (argv, missing) = r.program("net", &job);
             assert_eq!((argv, missing), (["C:/koyomi.exe", "file", "run"].map(str::to_owned).to_vec(), None), "{}", j.id);
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3240,7 +3212,6 @@ after = [\"e\"]
         assert_eq!(names("f"), ["a.csv", "b.csv"]);
         assert!(run.job("s").unwrap().moved.iter().all(|m| m.bytes == 1 && m.sha256.is_none() && m.matched.is_none()));
         assert!(names("none").is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3293,7 +3264,6 @@ after = [\"e\"]
         let back = day.runs();
         let kept = back.iter().find(|x| x.id == id).expect("the run in the history");
         assert_eq!(kept.job("s").unwrap().moved, run.job("s").unwrap().moved);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3311,7 +3281,6 @@ after = [\"e\"]
         assert_eq!(names, ["whole", "one", "two", "ten"]);
         assert!(take_moved(&log, "j").is_empty(), "taken away");
         assert_eq!(take_moved(&log, "jj").len(), 1);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3344,7 +3313,6 @@ after = [\"e\"]
         let mut left = Vec::new();
         reasons(&dir, &mut left);
         assert!(left.is_empty(), "{left:?}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3369,7 +3337,6 @@ after = [\"e\"]
         assert_eq!(a.retried, 0);
         assert_eq!(a.reason, "強制終了");
         assert!(r.log_tail(&id, "a").unwrap().ends_with("! 強制終了\n"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3393,7 +3360,6 @@ after = [\"e\"]
         r.flush();
         let day = Day::load(&history::path(&hist, today)).unwrap();
         assert!(matches!(day.events.last(), Some(history::Event::RunEnd { state: State::Error, .. })));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A history file of `days_ago` days back with one run in it: finished, or left running.
@@ -3445,7 +3411,6 @@ run = [\"x\"]
         r.flush();
         let day = Day::load(&recent).unwrap();
         assert!(matches!(day.events.last(), Some(history::Event::RunEnd { state: State::Error, .. })));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3497,7 +3462,8 @@ id = \"a\"
         assert!(!second.is_over());
         assert!(r.queued().is_empty());
         // With no run to wait for, a queued time starts at once. Then the engine stops: what waits is recorded.
-        let mut r2 = Runner::new(&scratch("queue2"), Config::default());
+        let _g2 = scratch("queue2");
+        let mut r2 = Runner::new(&_g2, Config::default());
         r2.queue(&d, p1, true);
         assert!(r2.queued().is_empty());
         assert!(r2.runs()[0].is_late());
@@ -3548,7 +3514,6 @@ id = \"a\"
         let kept = back.iter().find(|x| x.id == id).expect("in the day's history");
         assert_eq!(kept.state, State::Missed);
         assert_eq!(kept.reason, "2:00 に PC が止まっていました");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3566,7 +3531,6 @@ id = \"a\"
         assert!(tail.starts_with("line "));
         assert!(tail.ends_with("line 04999 ............................\n"));
         assert!(tail.len() as u64 <= TAIL);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3594,7 +3558,6 @@ id = \"a\"
         assert!(tail.len() as u64 <= TAIL);
         // In neither place: the error names where logs/ would have it.
         assert!(msg::LOG_NOT_FOUND.is_in(&r.log_tail(id, "b").unwrap_err()));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Ticks until `job` of `id` is 実行中, or gives up.
@@ -3630,7 +3593,6 @@ id = \"a\"
         assert_eq!(r.take_notices(), vec![(id.clone(), "n".to_owned())]);
         assert!(r.take_notices().is_empty());
         assert_eq!(r.log_tail(&id, "b").unwrap().trim(), "two");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3664,7 +3626,6 @@ id = \"a\"
         let got = f.file.clone().unwrap();
         assert!(got.ends_with("Sales.csv"), "{got}");
         assert_eq!(r.log_tail(&id, "b").unwrap().trim(), got);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3744,7 +3705,6 @@ after = [\"none\"]
         assert!(bad.reason.contains("2/3 番目の実行で異常です: 終了コード 3"), "{:?}", bad.reason);
         assert!(!r.log_tail(&id, "bad").unwrap().contains("▶ 3/3"));
         assert_eq!(run.state, State::Error);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A pass that marks itself with a file, then waits until another pass has marked itself too, for up to 30
@@ -3810,7 +3770,6 @@ after = [\"none\"]
         assert_eq!(width(&Part::Loop { file: Some("a".into()), count: None, max: Some(4) }, 9), 4);
         assert_eq!(width(&Part::Loop { file: Some("a".into()), count: None, max: None }, 9), 1);
         assert_eq!(width(&Part::Job, 9), 1);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3844,7 +3803,6 @@ after = [\"none\"]
         let log = r.log_tail(&id, "a").unwrap();
         assert_eq!(log.matches("! 強制終了").count(), 2, "{log}");
         assert_eq!(r.busy(), 0);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3870,7 +3828,6 @@ after = [\"none\"]
         let run = wait_over(&mut r, &id3);
         assert_eq!((run.how, run.date.as_str(), run.state), (How::After, "2026-10-28", State::Ok));
         assert_eq!(r.log_tail(&id3, "b").unwrap().trim(), "2026-10-28");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3908,7 +3865,6 @@ after = [\"ok\"]
         let run = wait_over(&mut r, &id2);
         assert_eq!(run.state, State::Error);
         assert_eq!(run.job("b").unwrap().state, State::NotRun);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3949,7 +3905,6 @@ id = \"a\"
         // Once the holder is over the lock is free.
         let idb = r.start(&b, day, How::Manual, None).unwrap();
         assert_eq!(wait_over(&mut r, &idb).state, State::Ok);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3989,7 +3944,6 @@ id = \"a\"
         assert_eq!(err, "c: 排他ロック「api」は、同時に 2 本まで使用できます。a、b が使用しています。");
         wait_over(&mut r, &ida);
         wait_over(&mut r, &idb);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -4023,7 +3977,6 @@ after = [\"a\"]
         assert_eq!(run.state, State::Ok);
         let seen = r.log_tail(&id, "b").unwrap();
         assert!(seen.contains("[a]") && seen.contains("rows = 5"), "{seen}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -4105,7 +4058,6 @@ id = \"b\"
         );
         let err = r.start(&d, NaiveDate::from_ymd_opt(2026, 11, 2).unwrap(), How::Manual, None).unwrap_err();
         assert!(err.contains("calendar が指定されていません"), "{err}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -4139,7 +4091,6 @@ id = \"b\"
         let again = r.rerun(&id, Some("b"), None).unwrap();
         wait_over(&mut r, &again);
         assert_eq!(r.log_tail(&again, "b").unwrap().trim(), "acct_202610");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// koyomi.toml's `[vars]` fill `{var:…}`, the `[params]`' defaults included; one it lacks stops the run.
@@ -4155,7 +4106,6 @@ id = \"b\"
         assert!(seen.contains("nas202610_in_nas202610"), "{seen}");
         let none = Runner::new(&dir, Config::default()).dry(&d, day, &BTreeMap::new()).unwrap_err();
         assert!(none.contains("{var:share} の値が、koyomi.toml の [vars] にありません"), "{none}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -4177,7 +4127,6 @@ id = \"b\"
         assert_eq!(run.job("t").unwrap().state, State::Killed);
         assert!(run.state.is_error());
         assert!(r.take_over().iter().any(|o| o.id == id));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -4204,7 +4153,6 @@ id = \"b\"
         assert_eq!(r.log_tail(&id, "c/x").unwrap().trim(), "in-child");
         let (a, x, b) = (run.job("a").unwrap(), run.job("c/x").unwrap(), run.job("b").unwrap());
         assert!(a.ended.unwrap() <= x.started.unwrap() && x.ended.unwrap() <= b.started.unwrap());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -4248,7 +4196,6 @@ after = [\"c\"]
         assert_eq!(got.get("c/x").unwrap().run, ["koyomi-no-such-program", "20261030"]);
         assert_eq!(got.get("b").unwrap().run, ["koyomi-no-such-program", "10-30"]);
         assert!(r.run_dir(&id).join("commands.toml").exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -4274,7 +4221,6 @@ after = [\"c\"]
         let run = r.run(&id).unwrap().clone();
         assert_eq!(run.job("c/w").unwrap().state, State::Killed);
         assert!(run.is_over());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -4295,7 +4241,6 @@ after = [\"c\"]
         assert_eq!(w.reason, koyomi_core::run::skipped_word());
         assert_eq!(run.job("b").unwrap().state, State::Ok);
         assert!(!run.state.is_error());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -4313,7 +4258,6 @@ after = [\"c\"]
         let run = wait_over(&mut r, &id);
         assert_eq!(run.job("w").unwrap().state, State::Skipped);
         assert_eq!(run.job("b").unwrap().state, State::Ok);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -4325,7 +4269,6 @@ after = [\"c\"]
         wait_running(&mut r, &id, "ok");
         assert!(koyomi_core::msg::RUN_SKIP_RUNNING.is_in(&r.skip(&id, "ok").unwrap_err()));
         assert_eq!(r.run(&id).unwrap().job("ok").unwrap().state, State::Running);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -4350,7 +4293,6 @@ after = [\"c\"]
         assert_eq!(run.job("c/w").unwrap().state, State::Skipped);
         assert_eq!(run.job("b").unwrap().state, State::Ok);
         assert!(!run.state.is_error());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -4369,7 +4311,6 @@ after = [\"c\"]
         assert!(!reason.contains("{date}"), "{reason:?} should have the template expanded");
         assert!(reason.contains(&day.format("%Y-%m-%d").to_string()), "{reason:?} should name the day");
         r.kill(&id, Some("w")).unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -4397,7 +4338,6 @@ after = [\"c\"]
         let dir = scratch("stop-wait");
         let r = Runner::new(&dir, Config::default());
         assert_eq!(r.stop_wait(), Duration::from_secs(5));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -4432,6 +4372,5 @@ after = [\"c\"]
         // The child is still running (`close_left` only writes the run down): stop it before the folder goes.
         r.stop_all(Duration::from_secs(5));
         assert_eq!(r.busy(), 0, "the child outlived the test");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

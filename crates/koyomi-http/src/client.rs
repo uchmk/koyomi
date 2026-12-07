@@ -436,17 +436,15 @@ mod tests {
 
     use crate::{Bind, Config, Request, Response, Server, TlsCfg};
     use std::net::{IpAddr, Ipv4Addr};
-    use std::path::PathBuf;
+    use std::path::Path;
 
     const TOKEN: &str = "lan-token";
 
-    fn dir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("koyomi-http-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        d
+    fn dir(name: &str) -> tempfile::TempDir {
+        tempfile::Builder::new().prefix(&format!("koyomi-http-{name}-")).tempdir().unwrap()
     }
 
-    fn lan(cert_dir: &PathBuf, f: impl Fn(Request) -> Response + Send + Sync + 'static) -> Server {
+    fn lan(cert_dir: &Path, f: impl Fn(Request) -> Response + Send + Sync + 'static) -> Server {
         let mut cfg = Config::new(0, TOKEN);
         cfg.bind = Bind::Lan { addr: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)), tls: TlsCfg::new(cert_dir) };
         cfg.timeout = Duration::from_secs(3);
@@ -455,8 +453,9 @@ mod tests {
 
     #[test]
     fn a_client_that_pins_the_fingerprint_talks_to_the_lan_listener() {
-        let d = dir("pin");
-        let srv = lan(&d, |r| Response::ok(serde_json::json!({ "path": r.path, "echo": r.json::<serde_json::Value>().unwrap() })));
+        let guard = dir("pin");
+        let d = guard.path();
+        let srv = lan(d, |r| Response::ok(serde_json::json!({ "path": r.path, "echo": r.json::<serde_json::Value>().unwrap() })));
         let fp = tls::format(&srv.fingerprint().unwrap());
         let url = format!("https://127.0.0.1:{}", srv.port());
 
@@ -476,29 +475,29 @@ mod tests {
         // First use: ask what the server shows.
         assert_eq!(peek_fingerprint(&url, Duration::from_secs(3)).unwrap(), fp);
         srv.stop();
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
     fn the_certificate_is_made_once_and_kept() {
-        let d = dir("kept");
-        let first = tls::fingerprint(&d).unwrap();
-        assert_eq!(tls::fingerprint(&d).unwrap(), first);
-        let srv = lan(&d, |_| Response::ok(serde_json::Value::Null));
+        let guard = dir("kept");
+        let d = guard.path();
+        let first = tls::fingerprint(d).unwrap();
+        assert_eq!(tls::fingerprint(d).unwrap(), first);
+        let srv = lan(d, |_| Response::ok(serde_json::Value::Null));
         assert_eq!(srv.fingerprint(), Some(first));
         srv.stop();
         // Without its key the certificate is made again.
         std::fs::remove_file(d.join("ito-http-key.der")).unwrap();
-        assert_ne!(tls::fingerprint(&d).unwrap(), first);
-        let _ = std::fs::remove_dir_all(&d);
+        assert_ne!(tls::fingerprint(d).unwrap(), first);
     }
 
     #[test]
     fn plain_http_to_the_tls_port_gets_nothing() {
-        let d = dir("plain");
+        let guard = dir("plain");
+        let d = guard.path();
         let called = Arc::new(Mutex::new(false));
         let c = called.clone();
-        let srv = lan(&d, move |_| {
+        let srv = lan(d, move |_| {
             *c.lock().unwrap() = true;
             Response::ok(serde_json::Value::Null)
         });
@@ -510,7 +509,6 @@ mod tests {
         assert!(!String::from_utf8_lossy(&out).contains("HTTP/1.1 200"));
         assert!(!*called.lock().unwrap());
         srv.stop();
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -553,9 +551,10 @@ mod tests {
 
     #[test]
     fn a_big_answer_needs_max_reply() {
-        let d = dir("big");
+        let guard = dir("big");
+        let d = guard.path();
         let size: usize = 5 << 20;
-        let srv = lan(&d, move |_| Response::ok(serde_json::json!({ "x": "a".repeat(size) })));
+        let srv = lan(d, move |_| Response::ok(serde_json::json!({ "x": "a".repeat(size) })));
         let url = format!("https://127.0.0.1:{}", srv.port());
         let fp = tls::format(&srv.fingerprint().unwrap());
         let mut c = Client::new(&url, &fp, TOKEN).unwrap();
@@ -568,7 +567,6 @@ mod tests {
         let r = c.get("/").unwrap();
         assert_eq!(r.json["x"].as_str().map(str::len), Some(size));
         srv.stop();
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -659,8 +657,9 @@ mod tests {
 
     #[test]
     fn a_slow_handler_ends_at_the_deadline_and_the_server_still_stops() {
-        let d = dir("slow");
-        let srv = lan(&d, |_| {
+        let guard = dir("slow");
+        let d = guard.path();
+        let srv = lan(d, |_| {
             std::thread::sleep(Duration::from_millis(1500));
             Response::ok(serde_json::Value::Null)
         });
@@ -671,7 +670,6 @@ mod tests {
         assert_eq!(c.get("/").unwrap_err(), Error::Deadline);
         assert!(t.elapsed() < Duration::from_secs(5));
         srv.stop();
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -688,8 +686,9 @@ mod tests {
 
     #[test]
     fn a_long_deadline_changes_nothing_for_a_normal_call() {
-        let d = dir("long");
-        let srv = lan(&d, |_| Response::ok(serde_json::json!({ "ok": true })));
+        let guard = dir("long");
+        let d = guard.path();
+        let srv = lan(d, |_| Response::ok(serde_json::json!({ "ok": true })));
         let url = format!("https://127.0.0.1:{}", srv.port());
         let mut c = Client::new(&url, &tls::format(&srv.fingerprint().unwrap()), TOKEN).unwrap();
         for dl in [Duration::from_secs(30), Duration::MAX] {
@@ -697,6 +696,5 @@ mod tests {
             assert_eq!(c.get("/").unwrap().json["ok"], serde_json::json!(true));
         }
         srv.stop();
-        let _ = std::fs::remove_dir_all(&d);
     }
 }

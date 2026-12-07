@@ -574,9 +574,9 @@ mod tests {
 
     #[test]
     fn a_sqlite_file_that_is_missing_is_refused_and_not_created() {
-        let dir = std::env::temp_dir().join(format!("koyomi-dbtest-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let guard = crate::testtmp::tmp("dbtest");
+        let dir = &*guard;
+        std::fs::create_dir_all(dir).unwrap();
         let file = dir.join("none.db");
         let (f, seen) = recording(Ok(()));
         let r = run(probe(&format!("sqlite://{}", file.display()), None, None, ""), &Mem::default(), &f, &AtomicBool::new(false));
@@ -584,14 +584,13 @@ mod tests {
         assert!(msg::DB_TEST_FILE_MISSING.is_in(&e), "{e}");
         assert!(!file.exists(), "a test must not create the file");
         assert!(seen.lock().unwrap().is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_sqlite_file_gone_after_the_pre_check_is_the_missing_file_error() {
-        let dir = std::env::temp_dir().join(format!("koyomi-dbtest-gone-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let guard = crate::testtmp::tmp("dbtest-gone");
+        let dir = &*guard;
+        std::fs::create_dir_all(dir).unwrap();
         let file = dir.join("gone.db");
         std::fs::write(&file, b"").unwrap();
         let gone = file.clone();
@@ -609,27 +608,25 @@ mod tests {
         let e =
             run(probe("postgres://app@db.example/sales", Some(&t), None, ""), &Mem::default(), &f, &AtomicBool::new(false)).unwrap_err();
         assert!(msg::DB_TEST_CONNECT.is_in(&e), "{e}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn the_real_check_never_creates_a_sqlite_file() {
-        let dir = std::env::temp_dir().join(format!("koyomi-dbtest-nocreate-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let guard = crate::testtmp::tmp("dbtest-nocreate");
+        let dir = &*guard;
+        std::fs::create_dir_all(dir).unwrap();
         let file = dir.join("none.db");
         let target = Target::Sqlite { path: file.clone(), open: SqliteOpen::Create };
         let e = real()(&target, &AtomicBool::new(false), Duration::from_secs(5)).unwrap_err();
         assert!(matches!(e, Error::Connect { kind: ConnectKind::Missing, .. }), "{e:?}");
         assert!(!file.exists(), "the check must not create the file");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_real_sqlite_file_passes_an_empty_file_passes_and_garbage_does_not() {
-        let dir = std::env::temp_dir().join(format!("koyomi-dbtest-real-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let guard = crate::testtmp::tmp("dbtest-real");
+        let dir = &*guard;
+        std::fs::create_dir_all(dir).unwrap();
         let url = |name: &str| format!("sqlite://{}", dir.join(name).display());
         let real = real();
         let never = AtomicBool::new(false);
@@ -645,7 +642,6 @@ mod tests {
         std::fs::write(dir.join("junk.db"), b"this is not a database file at all, only text, long enough to be a header").unwrap();
         let e = run(probe(&url("junk.db"), None, None, ""), &Mem::default(), &real, &never).unwrap_err();
         assert!(msg::DB_TEST_CONNECT.is_in(&e), "{e}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

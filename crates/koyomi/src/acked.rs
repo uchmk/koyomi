@@ -128,11 +128,8 @@ mod tests {
         assert!(a.starts_with("acked-") && a.ends_with(".toml") && a.len() == "acked-.toml".len() + 16, "{a}");
     }
 
-    fn temp(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("koyomi-acked-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    fn temp(tag: &str) -> crate::testtmp::Tmp {
+        crate::testtmp::tmp(&format!("acked-{tag}"))
     }
 
     #[test]
@@ -152,7 +149,6 @@ mod tests {
         std::fs::write(d.join(file_name(Some("old"))), "acked = [\"r9\"]\n").unwrap();
         move_file(&d, "old", "keiba").unwrap();
         assert_eq!(std::fs::read_to_string(d.join(file_name(Some("keiba")))).unwrap(), "acked = [\"r9\"]\n");
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -167,7 +163,6 @@ mod tests {
         assert_eq!(Acked::read_for(&d, Some("bad")), None, "there but unreadable");
         std::fs::write(d.join(file_name(None)), "acked = [\"m\"]").unwrap();
         assert_eq!(Acked::read_for(&d, None).map(|s| s.len()), Some(1));
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

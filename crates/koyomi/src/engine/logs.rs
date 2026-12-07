@@ -211,9 +211,9 @@ mod tests {
 
     #[test]
     fn only_new_lines_with_the_text_start_the_net_once_a_read() {
-        let dir = std::env::temp_dir().join(format!("koyomi-logs-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let guard = crate::testtmp::tmp("logs");
+        let dir = &*guard;
+        std::fs::create_dir_all(dir).unwrap();
         let path = dir.join("app.log");
         append(&path, "old ERROR before the watch\n");
         let log = path.display().to_string().replace('\\', "/");
@@ -235,7 +235,6 @@ mod tests {
         logs.set_rules(&[]);
         assert!(logs.watches.is_empty());
         assert!(logs.problems().is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

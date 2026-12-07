@@ -249,20 +249,11 @@ fn preview(path: &Path) -> Vec<String> {
 mod tests {
     use super::*;
 
-    struct Dir(PathBuf);
+    struct Dir(crate::testtmp::Tmp);
 
     impl Dir {
         fn new(name: &str) -> Dir {
-            let dir = std::env::temp_dir().join(format!("koyomi-sql-{name}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&dir).unwrap();
-            Dir(dir)
-        }
-    }
-
-    impl Drop for Dir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
+            Dir(crate::testtmp::tmp(&format!("sql-{name}")))
         }
     }
 

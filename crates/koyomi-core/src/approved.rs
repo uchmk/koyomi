@@ -115,8 +115,9 @@ mod tests {
 
     #[test]
     fn load_tells_a_missing_file_from_a_damaged_one() {
-        let dir = std::env::temp_dir().join(format!("koyomi-approved-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let guard = crate::testtmp::tmp("approved");
+        let dir = &*guard;
+        std::fs::create_dir_all(dir).unwrap();
         let p = dir.join("approved.toml");
         let _ = std::fs::remove_file(&p);
         assert_eq!(Store::load(&p), Ok(Store::default()), "no file yet: nothing approved");
@@ -128,6 +129,5 @@ mod tests {
         s.approve("a/b", &hash(b"x"), "x");
         std::fs::write(&p, s.to_toml()).unwrap();
         assert_eq!(Store::load(&p), Ok(s));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

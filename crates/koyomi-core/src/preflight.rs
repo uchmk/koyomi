@@ -140,8 +140,9 @@ mod tests {
 
     #[test]
     fn missing_exe_dir_and_watched_folder_are_named() {
-        let tmp = std::env::temp_dir().join(format!("koyomi-pre-{}", std::process::id()));
-        std::fs::create_dir_all(&tmp).unwrap();
+        let guard = crate::testtmp::tmp("pre");
+        let tmp = &*guard;
+        std::fs::create_dir_all(tmp).unwrap();
         let tool = tmp.join("tool.exe");
         std::fs::write(&tool, b"").unwrap();
         let t = tmp.display().to_string().replace(std::path::MAIN_SEPARATOR, "/");
@@ -160,15 +161,15 @@ mod tests {
         // `a` is all there, `d` finds `ok` on PATH only by its suffix (it is not there) but its dir has a token.
         assert!(!texts.iter().any(|x| x.contains("ジョブ a ")), "{texts:?}");
         assert!(!texts.iter().any(|x| x.contains("ジョブ d の作業")), "{texts:?}");
-        std::fs::remove_dir_all(&tmp).unwrap();
     }
 
     /// A shell job is looked up the way the engine finds shells: found on `PATH` it passes, absent it is E3181 naming
     /// the shell (and one shell is not another: a `bash` job is not satisfied by `sh`).
     #[test]
     fn a_shell_job_is_found_by_the_engines_finder() {
-        let tmp = std::env::temp_dir().join(format!("koyomi-pre-sh-{}", std::process::id()));
-        std::fs::create_dir_all(&tmp).unwrap();
+        let guard = crate::testtmp::tmp("pre-sh");
+        let tmp = &*guard;
+        std::fs::create_dir_all(tmp).unwrap();
         let name = if cfg!(windows) { "sh.exe" } else { "sh" };
         std::fs::write(tmp.join(name), b"").unwrap();
         #[cfg(unix)]
@@ -195,13 +196,13 @@ script = \"x\"
         let texts: Vec<_> = got.iter().map(|f| f.text.as_str()).collect();
         assert!(texts.iter().any(|x| msg::PREFLIGHT_EXE_MISSING.is_in(x) && x.contains("zsh")), "{texts:?}");
         assert!(!texts.iter().any(|x| x.contains("ジョブ a ")), "{texts:?}");
-        std::fs::remove_dir_all(&tmp).unwrap();
     }
 
     /// with `work_dir`, a relative `dir` is under its folder, and a job without `dir` needs it there.
     #[test]
     fn the_work_folder_holds_relative_dirs_and_jobs_without_one() {
-        let tmp = std::env::temp_dir().join(format!("koyomi-pre3-{}", std::process::id()));
+        let guard = crate::testtmp::tmp("pre3");
+        let tmp = &*guard;
         std::fs::create_dir_all(tmp.join("sub")).unwrap();
         let net =
             parse("format = 1\n[[job]]\nid = \"a\"\nrun = [\"x\"]\ndir = \"sub\"\n[[job]]\nid = \"b\"\nafter = [\"a\"]\nrun = [\"x\"]\n")
@@ -210,7 +211,7 @@ script = \"x\"
             let found = check(&net, &Calendars::default(), today(), 60, "", &[], Some(work));
             found.into_iter().map(|f| f.text).filter(|t| !msg::PREFLIGHT_EXE_MISSING.is_in(t)).collect()
         };
-        assert_eq!(texts(&tmp), Vec::<String>::new());
+        assert_eq!(texts(tmp), Vec::<String>::new());
         let gone = tmp.join("gone");
         let got = texts(&gone);
         assert_eq!(got.len(), 2, "{got:?}");
@@ -225,10 +226,9 @@ script = \"x\"
         );
         // Every job has its `dir`: the folder itself is not needed.
         let placed = parse("format = 1\n[[job]]\nid = \"a\"\nrun = [\"x\"]\ndir = \"sub\"\n").unwrap();
-        assert!(check(&placed, &Calendars::default(), today(), 60, "", &[], Some(&tmp))
+        assert!(check(&placed, &Calendars::default(), today(), 60, "", &[], Some(tmp))
             .iter()
             .all(|f| msg::PREFLIGHT_EXE_MISSING.is_in(&f.text)));
-        std::fs::remove_dir_all(&tmp).unwrap();
     }
 
     /// `day = 29` to `31` runs in no month without that day: a word, not a fault; `last` gets none.
@@ -250,14 +250,14 @@ script = \"x\"
 
     #[test]
     fn a_bare_exe_is_looked_up_on_the_path_with_the_suffixes() {
-        let tmp = std::env::temp_dir().join(format!("koyomi-pre2-{}", std::process::id()));
-        std::fs::create_dir_all(&tmp).unwrap();
+        let guard = crate::testtmp::tmp("pre2");
+        let tmp = &*guard;
+        std::fs::create_dir_all(tmp).unwrap();
         std::fs::write(tmp.join("tool.exe"), b"").unwrap();
         let p = tmp.display().to_string();
         assert!(find_exe("tool", &p, &[".exe"]).is_some());
         assert!(find_exe("tool", &p, &[]).is_none());
         assert!(find_exe("nothing", &p, &[".exe"]).is_none());
-        std::fs::remove_dir_all(&tmp).unwrap();
     }
 
     #[test]

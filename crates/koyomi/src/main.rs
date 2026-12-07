@@ -41,6 +41,8 @@ mod sheet;
 mod show;
 mod sql;
 mod ssh;
+#[cfg(test)]
+mod testtmp;
 mod troubleshoot;
 mod ui;
 mod watch;
@@ -1539,9 +1541,9 @@ mod tests {
 
     #[test]
     fn a_switch_leaves_the_new_links_own_acknowledgements_and_no_notices() {
-        let dir = std::env::temp_dir().join(format!("koyomi-reset-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let guard = crate::testtmp::tmp("reset");
+        let dir = &*guard;
+        std::fs::create_dir_all(dir).unwrap();
         std::fs::write(
             dir.join(acked::file_name(None)),
             "acked = [\"mine\"]
@@ -1554,7 +1556,7 @@ mod tests {
 ",
         )
         .unwrap();
-        let mut acked = acked::Acked::load_for(Some(dir.clone()), None);
+        let mut acked = acked::Acked::load_for(Some(dir.to_path_buf()), None);
         assert!(acked.is_acked("mine"));
         let mut notices = vec![ito_notices::Notice {
             id: 1,
@@ -1566,11 +1568,10 @@ mod tests {
             read: false,
         }];
         let mut bell = true;
-        reset_for_link(&mut notices, &mut bell, &mut acked, Some(dir.clone()), &link::Link::Far("kei".into()));
+        reset_for_link(&mut notices, &mut bell, &mut acked, Some(dir.to_path_buf()), &link::Link::Far("kei".into()));
         assert!(notices.is_empty() && !bell);
         assert!(acked.is_acked("theirs") && !acked.is_acked("mine"));
-        reset_for_link(&mut notices, &mut bell, &mut acked, Some(dir.clone()), &link::Link::Local);
+        reset_for_link(&mut notices, &mut bell, &mut acked, Some(dir.to_path_buf()), &link::Link::Local);
         assert!(acked.is_acked("mine") && !acked.is_acked("theirs"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

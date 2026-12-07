@@ -259,8 +259,9 @@ mod tests {
 
     #[test]
     fn the_files_to_attach_are_found_counted_and_weighed() {
-        let dir = std::env::temp_dir().join(format!("koyomi-mail-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let guard = crate::testtmp::tmp("mail");
+        let dir = &*guard;
+        std::fs::create_dir_all(dir).unwrap();
         for n in ["a.csv", "b.csv", "c.log"] {
             std::fs::write(dir.join(n), b"x,y\n").unwrap();
         }
@@ -270,6 +271,5 @@ mod tests {
         assert_eq!(got[0].1, 4);
         assert!(msg::MAIL_FILES_NONE.is_in(&found(&[pat("none.txt")]).unwrap_err()));
         assert!(msg::MAIL_FILES_MANY.is_in(&found(&vec![pat("*.csv"); FILES_MAX / 2 + 1]).unwrap_err()));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -337,16 +337,14 @@ fn rewrite(
 mod tests {
     use super::*;
 
-    fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("koyomi-zip-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    fn tmp(name: &str) -> tempfile::TempDir {
+        tempfile::Builder::new().prefix(&format!("koyomi-zip-{name}-")).tempdir().unwrap()
     }
 
     #[test]
     fn adds_lists_and_reads_back() {
-        let d = tmp("basic");
+        let guard = tmp("basic");
+        let d = guard.path();
         let z = d.join("a.zip");
         let r =
             add_bytes(&z, &[("history/2026/11/01.toml", b"x = 1\n"), ("日本語/ログ.txt", "こんにちは".as_bytes())], OnExisting::Replace)
@@ -364,7 +362,8 @@ mod tests {
 
     #[test]
     fn a_second_add_keeps_the_first_and_replace_or_refuse_works() {
-        let d = tmp("again");
+        let guard = tmp("again");
+        let d = guard.path();
         let z = d.join("a.zip");
         add_bytes(&z, &[("a.txt", b"one"), ("b.txt", b"two")], OnExisting::Replace).unwrap();
         let r = add_bytes(&z, &[("b.txt", b"TWO"), ("c.txt", b"three")], OnExisting::Replace).unwrap();
@@ -380,7 +379,8 @@ mod tests {
 
     #[test]
     fn a_folder_goes_in_with_relative_names() {
-        let d = tmp("dir");
+        let guard = tmp("dir");
+        let d = guard.path();
         let src = d.join("logs");
         std::fs::create_dir_all(src.join("2026-11-01")).unwrap();
         std::fs::write(src.join("2026-11-01").join("job.log"), "line\n".repeat(1000)).unwrap();
@@ -398,7 +398,8 @@ mod tests {
 
     #[test]
     fn unsafe_names_and_missing_files_are_refused_without_touching_the_zip() {
-        let d = tmp("bad");
+        let guard = tmp("bad");
+        let d = guard.path();
         let z = d.join("a.zip");
         for n in ["../x", "/x", "a/../b", "a\\b", "C:/x", "", "a//b", "./a"] {
             assert_eq!(add_bytes(&z, &[(n, b"x")], OnExisting::Replace), Err(Error::BadName(n.into())), "{n}");
@@ -412,7 +413,8 @@ mod tests {
 
     #[test]
     fn a_damaged_zip_is_reported_and_kept() {
-        let d = tmp("corrupt");
+        let guard = tmp("corrupt");
+        let d = guard.path();
         let z = d.join("a.zip");
         std::fs::write(&z, b"this is not a zip file at all").unwrap();
         assert!(matches!(list(&z), Err(Error::Corrupt(_))));

@@ -596,10 +596,7 @@ mod tests {
 
     /// Each call writes its own file: the tests run side by side.
     fn def(text: &str, store: &Store) -> Def {
-        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let dir = std::env::temp_dir().join(format!("koyomi-review-{}-{n}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testtmp::tmp("review");
         let p = dir.join("月次締め.toml");
         std::fs::write(&p, text).unwrap();
         read_def(&p, "経理", "月次締め", store)

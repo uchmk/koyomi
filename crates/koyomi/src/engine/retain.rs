@@ -145,11 +145,11 @@ mod tests {
 
     #[test]
     fn the_sweep_runs_once_a_day_and_again_when_keep_days_changes() {
-        let dir = std::env::temp_dir().join(format!("koyomi-retain-engine-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let guard = crate::testtmp::tmp("retain-engine");
+        let dir = &*guard;
         let old = dir.join("logs").join("2020-01-01");
         std::fs::create_dir_all(&old).unwrap();
-        let mut r = Retain::new(&dir);
+        let mut r = Retain::new(dir);
         assert_eq!(r.line(), msg::note(msg::N_RETAIN_NONE, &[]));
         let mut line = None;
         for _ in 0..200 {
@@ -171,19 +171,19 @@ mod tests {
         assert_eq!(r.tick(Settings { keep_days: 30, ..KEEP_90 }), None);
         assert!(r.rx.is_some());
         r.flush();
-        let back = Retain::new(&dir);
+        let back = Retain::new(dir);
         assert_eq!(back.last.logs, 1);
         assert_eq!(back.last.keep_days, 90);
     }
 
     #[test]
     fn with_archive_on_the_days_go_into_archive_first() {
-        let dir = std::env::temp_dir().join(format!("koyomi-retain-archive-engine-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let guard = crate::testtmp::tmp("retain-archive-engine");
+        let dir = &*guard;
         let old = dir.join("logs").join("2020-01-01").join("20200101-090000-00");
         std::fs::create_dir_all(&old).unwrap();
         std::fs::write(old.join("copy.log"), "done\n").unwrap();
-        let mut r = Retain::new(&dir);
+        let mut r = Retain::new(dir);
         let set = Settings { archive: true, ..KEEP_90 };
         let mut line = None;
         for _ in 0..200 {
@@ -200,5 +200,12 @@ mod tests {
         // Turning it off is another sweep.
         assert_eq!(r.tick(KEEP_90), None);
         assert!(r.rx.is_some());
+        // Let that sweep finish, so it does not write into the folder after the test removed it.
+        for _ in 0..500 {
+            if r.tick(KEEP_90).is_some() || r.rx.is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
     }
 }

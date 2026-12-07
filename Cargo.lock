@@ -1154,9 +1154,9 @@ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
 name = "curve25519-dalek"
-version = "5.0.0"
+version = "5.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5eed333089e2e1c1ac8c6c0398e5e2497b4c9926ca6d0365ed1e099afa5bc23"
+checksum = "94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
@@ -3209,6 +3209,7 @@ dependencies = [
  "koyomi-winrm",
  "serde",
  "serde_json",
+ "tempfile",
  "toml",
  "winit",
 ]
@@ -3237,6 +3238,7 @@ dependencies = [
  "roxmltree 0.20.0",
  "serde",
  "sha2 0.10.9",
+ "tempfile",
  "toml",
 ]
 
@@ -3251,6 +3253,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.1",
+ "tempfile",
 ]
 
 [[package]]
@@ -3294,6 +3297,7 @@ dependencies = [
  "koyomi-table",
  "rusqlite",
  "rustls",
+ "tempfile",
  "tiberius",
  "tokio",
  "tokio-postgres",
@@ -3307,6 +3311,7 @@ name = "koyomi-table"
 version = "0.37.0"
 dependencies = [
  "rust_xlsxwriter",
+ "tempfile",
 ]
 
 [[package]]
@@ -3346,6 +3351,7 @@ dependencies = [
 name = "koyomi-zip"
 version = "0.37.0"
 dependencies = [
+ "tempfile",
  "zip",
 ]
 
@@ -5487,9 +5493,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -6028,7 +6034,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",

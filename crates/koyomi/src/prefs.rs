@@ -866,10 +866,10 @@ place = \"x\"
 
     #[test]
     fn the_keymap_gets_only_the_changes() {
-        let dir = std::env::temp_dir().join(format!("koyomi-keymap-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = keymap_path(&dir);
+        let guard = crate::testtmp::tmp("keymap");
+        let dir = &*guard;
+        std::fs::create_dir_all(dir).unwrap();
+        let path = keymap_path(dir);
         let add = Edit::Add { layer: "app".into(), on: on("<C-S-h>"), run: "help".into(), desc: "Show the key help".into() };
         let reset = Edit::Reset { layer: "app".into(), run: "help".into() };
         // Added then put back in one go: no file is made.
@@ -889,7 +889,6 @@ place = \"x\"
         write_keymap(&path, &[reset]).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(!text.contains("help") && !text.contains("<C-S-h>"), "{text}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A PC with no theme in common.toml gets a built-in theme and no
@@ -911,9 +910,9 @@ place = \"x\"
 
     #[test]
     fn a_folder_that_cannot_be_made_is_said_in_words() {
-        let dir = std::env::temp_dir().join(format!("koyomi-prefs-words-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let guard = crate::testtmp::tmp("prefs-words");
+        let dir = &*guard;
+        std::fs::create_dir_all(dir).unwrap();
         // A file where the folder should be.
         let blocker = dir.join("sub");
         std::fs::write(&blocker, "x").unwrap();
@@ -921,6 +920,5 @@ place = \"x\"
         let err = write_keymap(&blocker.join("keymap.toml"), &[edit]).unwrap_err();
         assert!(!err.contains("os error"), "{err}");
         assert!(msg::DIR_CREATE_FAILED.is_in(&err) || msg::FILE_READ_FAILED.is_in(&err), "{err}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

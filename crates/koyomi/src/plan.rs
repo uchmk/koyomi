@@ -251,10 +251,10 @@ mod pdf_tests {
     fn writes_a_pdf() {
         let date = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
         let days = vec![(date, vec![(date.and_hms_opt(9, 0, 0).unwrap(), "月次".to_owned())])];
-        let out = std::env::temp_dir().join(format!("koyomi-plan-test-{}.pdf", std::process::id()));
+        let guard = crate::testtmp::tmp("plan-test");
+        let out = guard.join("plan.pdf");
         pdf(&days, 2026, 1, &out).unwrap();
         let bytes = std::fs::read(&out).unwrap();
-        let _ = std::fs::remove_file(&out);
         assert!(bytes.starts_with(b"%PDF"));
     }
 }

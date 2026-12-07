@@ -1274,11 +1274,8 @@ watch = true
         }
     }
 
-    fn temp(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("koyomi-remote-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    fn temp(tag: &str) -> crate::testtmp::Tmp {
+        crate::testtmp::tmp(&format!("remote-{tag}"))
     }
 
     #[test]
@@ -1297,7 +1294,6 @@ watch = true
         std::fs::remove_file(&net).unwrap();
         std::fs::write(&p.next, "x = \"secret:fact-token\"\n").unwrap();
         assert!(used_elsewhere(&p, "fact-token"), "the staged definitions count");
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// Records the calls made; never a value.
@@ -1356,7 +1352,6 @@ watch = true
         let e = carry_rename(&path, &text, "fact", "works2", Some(&d), |_, _| Err("read only".into())).unwrap_err();
         assert_eq!(e, "read only");
         assert!(d.join(crate::acked::file_name(Some("fact"))).exists(), "the file did not move");
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

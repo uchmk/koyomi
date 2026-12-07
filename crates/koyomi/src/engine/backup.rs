@@ -170,8 +170,8 @@ mod tests {
 
     #[test]
     fn a_backup_is_written_once_a_day_and_seven_are_kept() {
-        let root = std::env::temp_dir().join(format!("koyomi-backup-engine-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let guard = crate::testtmp::tmp("backup-engine");
+        let root = &*guard;
         let app = root.join("app");
         let state = root.join("state");
         std::fs::create_dir_all(app.join("jobnets/経理")).unwrap();
@@ -205,7 +205,6 @@ mod tests {
         b.flush();
         let back = Backup::new(&app, &state);
         assert_eq!(back.last.count, 1);
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     fn wait(b: &mut Backup) -> String {

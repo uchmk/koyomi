@@ -717,11 +717,8 @@ mod tests {
         }
     }
 
-    fn dir(tag: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("koyomi-standby-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    fn dir(tag: &str) -> crate::testtmp::Tmp {
+        crate::testtmp::tmp(&format!("standby-{tag}"))
     }
 
     fn answered(seen: Seen) -> Poll {
@@ -786,7 +783,6 @@ mod tests {
         assert!(again.status().unwrap().contains(&record), "{:?}", again.status());
         again.set(None, &[remote()]);
         assert!(!again.waiting() && again.line().is_none());
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// the takeover starts from the runs read at the last answered poll; a read that failed
@@ -818,7 +814,6 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert!(s.notes().is_empty());
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// a run that starts after one health poll is caught by the faster read of the runs; the
@@ -843,7 +838,6 @@ mod tests {
         e.take_runs(Ok(runs));
         e.take_runs(Ok(Vec::new()));
         assert!(matches!(e.take("pc1", Poll::Missed("x".into())), Some(Told::TookOver(_, Some(r))) if r.is_empty()));
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// auto: it steps down from a primary that runs on its own once it answered the misses in
@@ -866,7 +860,6 @@ mod tests {
         assert_eq!(again.log.len(), 2);
         assert!(again.log[0].ends_with(&msg::note(msg::N_STANDBY_REC_TOOK_OVER, &["pc1", "refused"])), "{:?}", again.log);
         assert!(again.log[1].ends_with(&msg::note(msg::N_STANDBY_REC_GAVE_BACK_AUTO, &["pc1", "2"])), "{:?}", again.log);
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// a waiting primary is let go to only when this one is ready: a person's giveback, or
@@ -900,7 +893,8 @@ mod tests {
         assert!(matches!(again.told.as_slice(), [Told::GaveBack(_)]));
         assert!(again.log.last().unwrap().ends_with(&msg::note(msg::N_STANDBY_REC_GAVE_BACK_RELEASE, &["pc1"])));
 
-        let mut s = Standby::new(&dir("release-auto"));
+        let _gauto = dir("release-auto");
+        let mut s = Standby::new(&_gauto);
         s.set(Some(&auto(2)), &[remote()]);
         s.take("pc1", Poll::Missed("refused".into()));
         s.take("pc1", Poll::Missed("refused".into()));
@@ -908,8 +902,6 @@ mod tests {
         assert_eq!(s.handover(true).unwrap_err(), line(msg::GIVEBACK_NOT_YET, &["pc1", "1", "2"]));
         s.take("pc1", answered(Seen::Waiting));
         assert!(s.handover(true).is_ok());
-        let _ = std::fs::remove_dir_all(&d);
-        let _ = std::fs::remove_dir_all(dir("release-auto"));
     }
 
     /// the last give-back is read off the handovers written down; a decision to give back is not one.
@@ -947,12 +939,11 @@ mod tests {
         // A file kept before `back` existed has none: the old log is what tells.
         let kept: Kept = toml::from_str("active = false\nsince = \"\"\ngiving = false\nlog = [\"x\"]\n").unwrap();
         assert_eq!((kept.back.as_str(), kept.log.len()), ("", 1));
-        let mut old = Standby::new(&dir("back-old"));
+        let _gold = dir("back-old");
+        let mut old = Standby::new(&_gold);
         old.log = vec!["2026-10-31 10:15:30 pc1 に戻した（koyomi standby giveback）".to_owned()];
         old.set(Some(&cfg(1)), &[remote()]);
         assert_eq!(old.handover(false).unwrap()["back"].as_str(), Some("2026-10-31 10:15"));
-        let _ = std::fs::remove_dir_all(&d);
-        let _ = std::fs::remove_dir_all(dir("back-old"));
     }
 
     /// only the confirmed nets there whose file is not the one here are fetched; a peer
@@ -1004,6 +995,5 @@ mod tests {
         // The copy's trouble goes with the takeover, and a giveback copies at once.
         assert!(s.notes().is_empty());
         assert!(s.copied_at.is_none());
-        let _ = std::fs::remove_dir_all(&d);
     }
 }

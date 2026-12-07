@@ -2077,9 +2077,10 @@ id = \"x\"
     /// on the LAN another PC reaches the same paths over TLS, only with the pinned certificate.
     #[test]
     fn another_pc_reads_over_tls_with_the_pinned_certificate() {
-        let dir = std::env::temp_dir().join(format!("koyomi-http-tls-{}", std::process::id()));
+        let guard = crate::testtmp::tmp("http-tls");
+        let dir = &*guard;
         let mut cfg = koyomi_http::Config::new(0, "tok");
-        cfg.bind = koyomi_http::Bind::Lan { addr: Some([127, 0, 0, 1].into()), tls: koyomi_http::TlsCfg::new(&dir) };
+        cfg.bind = koyomi_http::Bind::Lan { addr: Some([127, 0, 0, 1].into()), tls: koyomi_http::TlsCfg::new(dir) };
         let ask = |r: &Request| match r {
             Request::Status => Ok("動いている".to_owned()),
             _ => Err("no".to_owned()),
@@ -2096,7 +2097,6 @@ id = \"x\"
         assert!(matches!(wrong, Err(koyomi_http::client::Error::Fingerprint(ref got)) if *got == fp), "{wrong:?}");
         assert_eq!(koyomi_http::client::Client::new(&url, &fp, "nope").expect("client").get("/health").map(|r| r.status), Ok(401));
         server.stop();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2112,9 +2112,10 @@ id = \"x\"
     /// the first built-in theme for a name not found.
     #[test]
     fn the_theme_follows_common_toml() {
-        let dir = std::env::temp_dir().join(format!("koyomi-http-theme-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("dir");
-        let write = |text: &str| std::fs::write(ito_common::common_path(&dir), text).expect("common.toml");
+        let guard = crate::testtmp::tmp("http-theme");
+        let dir = &*guard;
+        std::fs::create_dir_all(dir).expect("dir");
+        let write = |text: &str| std::fs::write(ito_common::common_path(dir), text).expect("common.toml");
         let themes = ito_theme::builtin();
         let named = |n: &str| themes.iter().find(|t| t.name == n).expect("a built-in theme").colors;
         write(
@@ -2123,7 +2124,7 @@ dark_theme = \"Nord\"
 light_theme = \"Catppuccin Latte\"
 ",
         );
-        let css = theme_css(Some(&dir));
+        let css = theme_css(Some(dir));
         assert!(
             css.starts_with(&format!(
                 ":root {{
@@ -2142,7 +2143,7 @@ light_theme = \"Catppuccin Latte\"
 ",
         );
         assert_eq!(
-            theme_css(Some(&dir)),
+            theme_css(Some(dir)),
             format!(
                 ":root {{
 {}}}
@@ -2156,7 +2157,7 @@ high_contrast = true
 ",
         );
         assert_eq!(
-            theme_css(Some(&dir)),
+            theme_css(Some(dir)),
             format!(
                 ":root {{
 {}}}
@@ -2169,7 +2170,7 @@ high_contrast = true
 ",
         );
         assert_eq!(
-            theme_css(Some(&dir)),
+            theme_css(Some(dir)),
             format!(
                 ":root {{
 {}}}
@@ -2177,7 +2178,6 @@ high_contrast = true
                 themes[0].colors.css_vars()
             )
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The Web UI's files need no token and forbid other origins and inline script; `/me` says

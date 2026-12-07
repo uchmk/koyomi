@@ -200,24 +200,15 @@ mod tests {
     use super::*;
     use std::path::{Path, PathBuf};
 
-    struct Dir(PathBuf);
+    struct Dir(crate::testtmp::Tmp);
 
     impl Dir {
         fn new(name: &str) -> Dir {
-            let dir = std::env::temp_dir().join(format!("koyomi-file-{name}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&dir).unwrap();
-            Dir(dir)
+            Dir(crate::testtmp::tmp(&format!("file-{name}")))
         }
 
         fn at(&self, p: &str) -> PathBuf {
             self.0.join(p)
-        }
-    }
-
-    impl Drop for Dir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
         }
     }
 

@@ -7571,10 +7571,7 @@ mod tests {
     fn defs() -> Vec<Def> {
         // A folder per call: the tests run side by side, and one that reads a
         // file another is still writing would get a def that is not Unconfirmed.
-        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("koyomi-view-{}-{n}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testtmp::tmp("view");
         ["bom", "バックアップ", "月次締め"]
             .iter()
             .map(|n| {
@@ -8152,13 +8149,13 @@ run = [\"x.exe\"]
     #[test]
     fn the_path_import_while_a_download_runs_sends_one_request_and_the_download_does_nothing() {
         let (mut b, mut s, asked, tx, stop) = fetching();
-        let file = std::env::temp_dir().join(format!("koyomi-fetch-test-{}.csv", std::process::id()));
+        let guard = crate::testtmp::tmp("fetch-test");
+        let file = guard.join("t.csv");
         std::fs::write(&file, "日付,名称\n2028/1/1,元日\n").unwrap();
         if let Some(calendar::Inline::Table { path, .. }) = &mut b.cal_inline {
             *path = file.display().to_string();
         }
         s.click("決定する", &mut b);
-        let _ = std::fs::remove_file(&file);
         assert!(matches!(asked.try_recv(), Ok(Request::HolidayTable { .. })));
         assert!(asked.try_recv().is_err());
         assert!(b.cal_inline.is_none() && stopped(&stop));
@@ -8443,8 +8440,9 @@ run = [\"x.exe\"]
     /// A net's page is split into 図, 実行のタイミング, 設定 and ジョブ, in that order.
     #[test]
     fn the_net_page_has_its_sections_and_its_times_at_the_right() {
-        let dir = std::env::temp_dir().join(format!("koyomi-view-sections-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let guard = crate::testtmp::tmp("view-sections");
+        let dir = &*guard;
+        std::fs::create_dir_all(dir).unwrap();
         let p = dir.join("夜間.toml");
         std::fs::write(&p, format!("wake = true\n{NET}")).unwrap();
         let def = read_def(&p, "試験", "夜間", &Store::default());
@@ -10692,11 +10690,11 @@ script = \"echo 2\"
         ignore = "GitHub's Windows runners (x64 and ARM64) lose the last save now and then: a write that fails is dropped, not retried (ito's kept::Writer)"
     )]
     fn a_state_without_a_link_is_this_pc_and_one_writer_keeps_the_last_link() {
-        let dir = std::env::temp_dir().join(format!("koyomi-link-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let guard = crate::testtmp::tmp("link");
+        let dir = &*guard;
+        std::fs::create_dir_all(dir).unwrap();
         std::fs::write(dir.join("state.toml"), "inspector = true\n").unwrap();
-        assert_eq!(kept_link(Some(&dir)), Link::Local);
+        assert_eq!(kept_link(Some(dir)), Link::Local);
         assert_eq!(kept_link(None), Link::Local);
         // Two browsers without a worker (nothing here may start an engine or reach a real [[remote]]).
         let writer = kept::Writer::new(dir.join("state.toml"), true);
@@ -10709,11 +10707,11 @@ script = \"echo 2\"
         let far = Link::Far("no-such-pc-for-this-test".into());
         let settle = |want: &Link| {
             let until = std::time::Instant::now() + Duration::from_secs(5);
-            while std::time::Instant::now() < until && kept_link(Some(&dir)) != *want {
+            while std::time::Instant::now() < until && kept_link(Some(dir)) != *want {
                 std::thread::sleep(Duration::from_millis(20));
             }
             std::thread::sleep(Duration::from_millis(300));
-            assert_eq!(kept_link(Some(&dir)), *want);
+            assert_eq!(kept_link(Some(dir)), *want);
         };
         for _ in 0..20 {
             old.save_state();
@@ -10725,7 +10723,6 @@ script = \"echo 2\"
             old.save_state();
         }
         settle(&Link::Local);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// One pass as `main.rs` runs it: the command palette first, then the browser, which is told whether the palette

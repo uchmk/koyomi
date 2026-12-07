@@ -49,9 +49,9 @@ mod tests {
 
     #[test]
     fn find_files_lists_the_matches_by_name_and_a_plain_path_is_one_file() {
-        let dir = std::env::temp_dir().join(format!("koyomi-files-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let guard = crate::testtmp::tmp("files");
+        let dir = &*guard;
+        std::fs::create_dir_all(dir).unwrap();
         for n in ["b.csv", "a.csv", "c.txt"] {
             std::fs::write(dir.join(n), "x").unwrap();
         }
@@ -67,6 +67,5 @@ mod tests {
         assert!(find_files(&dir.join("none.txt").display().to_string()).is_empty());
         assert!(find_files(&dir.join("gone").join("*.csv").display().to_string()).is_empty());
         assert_eq!(folder_of(&pattern), dir);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

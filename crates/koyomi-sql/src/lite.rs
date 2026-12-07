@@ -139,17 +139,16 @@ mod tests {
     use crate::{check, run, ConnectKind, Error, SqliteOpen, Target};
     use std::sync::atomic::AtomicBool;
 
-    fn db() -> (std::path::PathBuf, Target) {
-        let dir = std::env::temp_dir().join(format!("koyomi-sql-{}-{:?}", std::process::id(), std::thread::current().id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("t.db");
-        let _ = std::fs::remove_file(&path);
+    fn db() -> (tempfile::TempDir, Target) {
+        let dir = tempfile::Builder::new().prefix("koyomi-sql-").tempdir().unwrap();
+        let path = dir.path().join("t.db");
         (dir, Target::Sqlite { path, open: SqliteOpen::Create })
     }
 
     #[test]
     fn counts_rows_and_writes_the_last_result_set() {
-        let (dir, t) = db();
+        let (guard, t) = db();
+        let dir = guard.path();
         let csv = dir.join("out.csv");
         let script = "create table t(a integer, b text);\n\
                       insert into t values (1, 'x;y'), (-2, '=SUM(1)'), (3, null);\n\
@@ -161,30 +160,28 @@ mod tests {
         assert!(text.starts_with('\u{feff}'));
         assert_eq!(text.lines().count(), 4);
         assert!(text.contains("-2,\"'=SUM(1)\"") || text.contains("-2,'=SUM(1)"));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn no_result_set_writes_no_file() {
-        let (dir, t) = db();
+        let (guard, t) = db();
+        let dir = guard.path();
         let csv = dir.join("none.csv");
         let o = run(&t, "create table t(a);", Some(&csv), &AtomicBool::new(false), Duration::from_secs(10)).unwrap();
         assert_eq!(o.result_rows, None);
         assert!(!csv.exists());
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn a_sql_error_is_reported_with_its_text() {
-        let (dir, t) = db();
+        let (_guard, t) = db();
         let e = run(&t, "select * from nope", None, &AtomicBool::new(false), Duration::from_secs(10)).unwrap_err();
         assert!(matches!(&e, Error::Sql(s) if s.contains("nope")), "{e:?}");
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn the_stop_flag_interrupts_a_long_statement() {
-        let (dir, t) = db();
+        let (_guard, t) = db();
         let stop = AtomicBool::new(false);
         let long = "with recursive c(x) as (select 1 union all select x + 1 from c) select count(*) from c";
         let r = std::thread::scope(|s| {
@@ -194,25 +191,20 @@ mod tests {
             h.join().unwrap()
         });
         assert_eq!(r.unwrap_err(), Error::Cancelled);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn the_timeout_ends_a_long_statement() {
-        let (dir, t) = db();
+        let (_guard, t) = db();
         let long = "with recursive c(x) as (select 1 union all select x + 1 from c) select count(*) from c";
         let r = run(&t, long, None, &AtomicBool::new(false), Duration::from_millis(300));
         assert_eq!(r.unwrap_err(), Error::Timeout);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     // ---- open modes, the header probe, `check` ----
 
-    fn folder(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("koyomi-sql-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    fn folder(name: &str) -> tempfile::TempDir {
+        tempfile::Builder::new().prefix(&format!("koyomi-sql-{name}-")).tempdir().unwrap()
     }
 
     fn target(path: &std::path::Path, open: SqliteOpen) -> Target {
@@ -249,7 +241,8 @@ mod tests {
 
     #[test]
     fn a_missing_file_is_missing_and_is_not_made() {
-        let dir = folder("missing");
+        let guard = folder("missing");
+        let dir = guard.path();
         let path = dir.join("nope.db");
         for open in [SqliteOpen::Existing, SqliteOpen::ReadOnly] {
             let e = go(&target(&path, open), "select 1").unwrap_err();
@@ -264,13 +257,13 @@ mod tests {
         assert!(is_connect(&e, ConnectKind::Missing), "{e:?}");
         assert!(e.to_string().contains("t.db"), "{e}");
         assert!(!dir.join("no").exists());
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn read_only_reads_and_changes_nothing() {
-        let dir = folder("readonly");
-        let path = made(&dir);
+        let guard = folder("readonly");
+        let dir = guard.path();
+        let path = made(dir);
         let before = stamp(&path);
         let csv = dir.join("out.csv");
         let o = run(
@@ -288,21 +281,21 @@ mod tests {
         let e = go(&target(&path, SqliteOpen::ReadOnly), "insert into t values (2)").unwrap_err();
         assert!(matches!(&e, Error::Sql(_)), "{e:?}");
         unchanged(&path, &before);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn existing_writes() {
-        let dir = folder("existing");
-        let path = made(&dir);
+        let guard = folder("existing");
+        let dir = guard.path();
+        let path = made(dir);
         let o = go(&target(&path, SqliteOpen::Existing), "insert into t values (2)").unwrap();
         assert_eq!(o.rows_affected, 1);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn a_file_that_is_not_a_database_is_told_at_the_connect() {
-        let dir = folder("notdb");
+        let guard = folder("notdb");
+        let dir = guard.path();
         let path = dir.join("text.db");
         std::fs::write(&path, "this is not a database. ".repeat(43)).unwrap();
         let before = stamp(&path);
@@ -313,12 +306,12 @@ mod tests {
             assert!(is_connect(&e, ConnectKind::NotDatabase), "check {open:?}: {e:?}");
         }
         unchanged(&path, &before);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn an_empty_file_is_an_empty_database() {
-        let dir = folder("empty");
+        let guard = folder("empty");
+        let dir = guard.path();
         let path = dir.join("empty.db");
         std::fs::write(&path, "").unwrap();
         let t = target(&path, SqliteOpen::ReadOnly);
@@ -326,12 +319,12 @@ mod tests {
         assert_eq!(o.batches, 1);
         check_it(&t).unwrap();
         assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn a_wal_database_reads_read_only() {
-        let dir = folder("wal");
+        let guard = folder("wal");
+        let dir = guard.path();
         let path = dir.join("w.db");
         {
             let c = rusqlite::Connection::open(&path).unwrap();
@@ -344,13 +337,13 @@ mod tests {
             .unwrap();
         assert_eq!(o.result_rows, Some(1));
         assert_eq!(std::fs::read(&path).unwrap(), before);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn the_timeout_is_kept_while_the_file_is_locked() {
-        let dir = folder("busy");
-        let path = made(&dir);
+        let guard = folder("busy");
+        let dir = guard.path();
+        let path = made(dir);
         let holder = rusqlite::Connection::open(&path).unwrap();
         holder.execute_batch("begin exclusive; insert into t values (9);").unwrap();
         let started = std::time::Instant::now();
@@ -359,6 +352,5 @@ mod tests {
         assert_eq!(r.unwrap_err(), Error::Timeout);
         assert!(took < Duration::from_millis(2500), "took {took:?}");
         drop(holder);
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

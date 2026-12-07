@@ -889,8 +889,8 @@ rnu = 1
 
     #[test]
     fn source_reads_the_folder() {
-        let d = std::env::temp_dir().join(format!("koyomi-core-bundle-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
+        let guard = crate::testtmp::tmp("core-bundle");
+        let d = &*guard;
         std::fs::create_dir_all(d.join("jobnets/経理")).unwrap();
         std::fs::create_dir_all(d.join("calendars")).unwrap();
         std::fs::write(d.join("jobnets/経理/月次締め.toml"), NET).unwrap();
@@ -898,11 +898,10 @@ rnu = 1
         std::fs::write(d.join("jobnets/経理/memo.txt"), "x").unwrap();
         std::fs::write(d.join("calendars/会社.toml"), CAL).unwrap();
         std::fs::write(d.join("koyomi.toml"), "concurrency = 1\n").unwrap();
-        let s = Source::read(&d);
+        let s = Source::read(d);
         assert_eq!(s.jobnets.keys().collect::<Vec<_>>(), ["経理/月次締め"]);
         assert_eq!(s.groups["経理"], GROUP);
         assert_eq!(s.calendars["会社"], CAL);
         assert_eq!(s.settings.as_deref(), Some("concurrency = 1\n"));
-        let _ = std::fs::remove_dir_all(&d);
     }
 }
